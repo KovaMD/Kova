@@ -23,6 +23,34 @@ export function groupProgressRuns(elements: SlideElement[]): SlideElement[][] {
 }
 
 /**
+ * Splits a bsp slide's elements into its two panes, or returns null when
+ * there are fewer than two logical groups (callers then fall back to a
+ * single-column layout).
+ *
+ * Two groups: if the first is a visual and the second pure text, the text
+ * goes on the left; otherwise source order. Three or more: the first fills
+ * the left pane and every later group stacks down the right. `right` keeps
+ * the groups apart so each renderer can stack them its own way, but neither
+ * may split the column evenly: equal halves crushed a long code block next
+ * to a two-line list. The preview puts them all in one OverflowPane; the
+ * PPTX exporter gives each a box sized to its content (it only draws code
+ * and callouts richly when they're alone in a box).
+ *
+ * Shared by the live preview and the PPTX exporter so both place elements
+ * identically.
+ */
+export function bspPanes(elements: SlideElement[]): { left: SlideElement[]; right: SlideElement[][] } | null {
+  const groups = groupProgressRuns(elements);
+  if (groups.length < 2) return null;
+  const isPureText = (g: SlideElement[]) =>
+    g.every((e) => e.type === 'paragraph' || e.type === 'list' || e.type === 'progress');
+  if (groups.length === 2 && !isPureText(groups[0]) && isPureText(groups[1])) {
+    return { left: groups[1], right: [groups[0]] };
+  }
+  return { left: groups[0], right: groups.slice(1) };
+}
+
+/**
  * Finds the index at which `items` should be cut so the cumulative weight
  * on each side is as close to balanced as possible. Falls back to a plain
  * count-based midpoint when weights are empty/equal.

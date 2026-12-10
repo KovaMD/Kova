@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { autoSplitElements, explodeListItems, groupProgressRuns, splitByColumnBreaks } from '../elementGrouping';
+import { autoSplitElements, bspPanes, explodeListItems, groupProgressRuns, splitByColumnBreaks } from '../elementGrouping';
 import type { SlideElement, ListItem } from '../../types';
 
 const item = (text: string): ListItem => ({ text, html: `<p>${text}</p>`, children: [] });
@@ -201,5 +201,37 @@ describe('autoSplitElements — single toc branch', () => {
     const leftTop = leftEntries.filter((e) => !e.depth).length;
     expect(leftTop).toBeLessThan(leftEntries.length);
     expect(right[0]).toMatchObject({ numberStart: leftTop, nested: true });
+  });
+});
+
+describe('bspPanes', () => {
+  const code: SlideElement = { type: 'code', lang: 'js', value: 'x()' };
+  const list: SlideElement = { type: 'list', ordered: false, items: [item('a')] };
+
+  it('returns null for fewer than two groups', () => {
+    expect(bspPanes([paragraph('only')])).toBeNull();
+    expect(bspPanes([progress('a', 1), progress('b', 2)])).toBeNull();
+  });
+
+  it('puts the text group on the left when a visual comes first', () => {
+    expect(bspPanes([image, paragraph('t')])).toEqual({ left: [paragraph('t')], right: [[image]] });
+  });
+
+  it('keeps source order for two groups otherwise', () => {
+    expect(bspPanes([paragraph('t'), code])).toEqual({ left: [paragraph('t')], right: [[code]] });
+  });
+
+  it('keeps every later group (none dropped) as its own entry down the right', () => {
+    expect(bspPanes([paragraph('t'), list, code, image])).toEqual({
+      left: [paragraph('t')],
+      right: [[list], [code], [image]],
+    });
+  });
+
+  it('keeps a progress run together in one pane', () => {
+    expect(bspPanes([paragraph('t'), progress('a', 1), progress('b', 2), code])).toEqual({
+      left: [paragraph('t')],
+      right: [[progress('a', 1), progress('b', 2)], [code]],
+    });
   });
 });

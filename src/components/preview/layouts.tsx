@@ -1,8 +1,9 @@
 import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import type { LayoutType, Slide, SlideElement } from '../../engine/types';
-import { autoSplitElements, explodeListItems, groupProgressRuns, splitByColumnBreaks } from '../../engine/layout/elementGrouping';
+import { autoSplitElements, bspPanes, explodeListItems, groupProgressRuns, splitByColumnBreaks } from '../../engine/layout/elementGrouping';
 import { useT } from '../../i18n';
 import { SlideCtx } from './slideContext';
+import { findFitZoom } from './fitZoom';
 import { Elements, StepGate, stepGateClassName, CodeBlock, MermaidDiagram, YoutubeEmbed, VideoEmbed, PollEmbed, MathBlock } from './elements';
 
 // Scales content down to fit its container when it overflows.
@@ -91,22 +92,10 @@ export function OverflowPane({ className, elements, children, minScale, onNatura
     lastRef.current = { c: contentH, a: availH };
     let s = 1;
     if (contentH > availH + 2 && availH > 0) {
-      // Binary search for the largest zoom that fits, instead of one linear
-      // guess (availH / contentH): because zoom reflows, height isn't a
-      // linear function of it — text reflowed smaller packs tighter than a
-      // pure geometric scale predicts, so a single linear guess systematically
-      // under-shrinks and leaves unused space that reads as a margin/gap once
-      // a pane holds enough text to need real shrinking. The floor of 0.15
-      // (vs the old 0.4, back when this scaled via transform) is safe because
-      // zoom reflows properly at any size — small-but-complete text beats
-      // clipping the bottom of genuinely excessive content off entirely.
-      let lo = 0.15, hi = 1;
-      for (let i = 0; i < 8; i++) {
-        const mid = (lo + hi) / 2;
-        zoomEl.style.zoom = String(mid);
-        if (measureContentH() > availH) hi = mid; else lo = mid;
-      }
-      s = lo;
+      s = findFitZoom((zoom) => {
+        zoomEl.style.zoom = String(zoom);
+        return measureContentH();
+      }, availH);
     }
     applyZoom(s);
     if (Math.abs(s - fitScaleRef.current) > 0.005) {
@@ -401,51 +390,24 @@ function MultiColumnLayout({ slide, columns }: { slide: Slide; columns: 2 | 3 })
 }
 
 function BspLayout({ slide }: { slide: Slide }) {
-  // Memoized for OverflowPane (see SplitLayout).
-  const { groups, leftGroup, rightGroups } = useMemo(() => {
-    const groups = groupProgressRuns(slide.elements);
-
-    // For 2 groups: if first is visual and second is text, put text on the left
-    const isGroupPureText = (g: SlideElement[]) =>
-      g.every((e) => e.type === 'paragraph' || e.type === 'list' || e.type === 'progress');
-
-    let leftGroup: SlideElement[];
-    let rightGroups: SlideElement[][];
-
-    if (groups.length === 2) {
-      if (!isGroupPureText(groups[0]) && isGroupPureText(groups[1])) {
-        leftGroup  = groups[1];
-        rightGroups = [groups[0]];
-      } else {
-        leftGroup  = groups[0];
-        rightGroups = [groups[1]];
-      }
-    } else {
-      // 3+ logical groups: first fills left, remaining stack on right
-      leftGroup  = groups[0];
-      rightGroups = groups.slice(1);
-    }
-    return { groups, leftGroup, rightGroups };
+  // Memoized for OverflowPane (see SplitLayout). Placement is shared with
+  // the PPTX exporter via bspPanes; stacked right-hand groups share one pane
+  // so space follows content rather than a fixed 50/50 split.
+  const panes = useMemo(() => {
+    const p = bspPanes(slide.elements);
+    return p && { left: p.left, right: p.right.flat() };
   }, [slide.elements]);
 
   // Guard against a layout:bsp override on a slide with fewer than 2 logical groups.
-  if (groups.length < 2) return <TitleContentLayout slide={slide} />;
+  if (!panes) return <TitleContentLayout slide={slide} />;
 
   return (
     <div className="sl-bsp">
       {slide.title && <div className="sl-heading sl-bsp__title">{slide.title}</div>}
       <div className="sl-bsp__body">
-        <OverflowPane className="sl-bsp__pane" elements={leftGroup} />
+        <OverflowPane className="sl-bsp__pane" elements={panes.left} />
         <div className="sl-bsp__divider" />
-        {rightGroups.length === 1 ? (
-          <OverflowPane className="sl-bsp__pane" elements={rightGroups[0]} />
-        ) : (
-          <div className="sl-bsp__right">
-            {rightGroups.map((g, i) => (
-              <OverflowPane key={i} className="sl-bsp__subpane" elements={g} />
-            ))}
-          </div>
-        )}
+        <OverflowPane className="sl-bsp__pane" elements={panes.right} />
       </div>
     </div>
   );
@@ -500,7 +462,7 @@ function CodeLayout({ slide }: { slide: Slide }) {
     .map((codeEl, i) => (
       <div
         key={i}
-        className={withStepGateClass('sl-code__block', stepGateClassName(codeEl.step, revealThreshold, enteringStep))}
+        className={withStepGateClass(codeEl.type === 'code' ? 'sl-code__block sl-code__block--code' : 'sl-code__block', stepGateClassName(codeEl.step, revealThreshold, enteringStep))}
         data-step={codeEl.step}
       >
         {codeEl.type === 'code' && (

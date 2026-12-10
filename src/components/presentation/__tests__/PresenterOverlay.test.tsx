@@ -7,6 +7,7 @@ import { renderWithProviders } from '../../../test/renderWithProviders';
 import { parseDocument } from '../../../engine/parser/markdownToSlides';
 import { DEFAULT_THEME } from '../../../engine/theme';
 import { PresenterOverlay } from '../PresenterOverlay';
+import { forceOverflow, OVERFLOWING_DECK } from '../../../test/forceOverflow';
 
 vi.mock('@tauri-apps/api/event', () => ({ emitTo: vi.fn(() => Promise.resolve()) }));
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn(() => Promise.resolve()) }));
@@ -40,6 +41,18 @@ function renderPresenter(overrides: Partial<Props> = {}) {
 }
 
 describe('PresenterOverlay smoke test', () => {
+  it('never shows the editor-only "Rescaled to fit" badge on the current or next slide', () => {
+    const restore = forceOverflow();
+    try {
+      const { container } = renderPresenter({ slides: parseDocument(OVERFLOWING_DECK).slides });
+      expect(screen.getByText('Roadmap')).toBeTruthy();
+      expect(screen.getByText('Risks')).toBeTruthy();
+      expect(container.querySelector('.sl-overflow-badge')).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+
   it('shows the current slide, a preview of the next one and the speaker notes', () => {
     renderPresenter();
     expect(screen.getByText('Welcome')).toBeTruthy();

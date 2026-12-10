@@ -6,6 +6,7 @@ import { renderWithProviders } from '../../../test/renderWithProviders';
 import { parseDocument } from '../../../engine/parser/markdownToSlides';
 import { DEFAULT_THEME } from '../../../engine/theme';
 import { PresentationOverlay } from '../PresentationOverlay';
+import { forceOverflow, OVERFLOWING_DECK } from '../../../test/forceOverflow';
 
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn(() => Promise.resolve()) }));
 vi.mock('mermaid', () => ({ default: { initialize: vi.fn(), render: vi.fn() } }));
@@ -37,6 +38,17 @@ function press(key: string) {
 }
 
 describe('PresentationOverlay smoke test', () => {
+  it('never shows the editor-only "Rescaled to fit" badge, even when a slide is shrunk to fit', () => {
+    const restore = forceOverflow();
+    try {
+      const { container } = renderOverlay({ slides: parseDocument(OVERFLOWING_DECK).slides });
+      expect(screen.getByText('Roadmap')).toBeTruthy();
+      expect(container.querySelector('.sl-overflow-badge')).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+
   it('shows the current slide and its position in the deck', () => {
     renderOverlay();
     expect(screen.getByText('Welcome')).toBeTruthy();

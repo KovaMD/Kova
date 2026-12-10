@@ -6,6 +6,7 @@ import { renderWithProviders } from '../../../test/renderWithProviders';
 import { parseDocument } from '../../../engine/parser/markdownToSlides';
 import { SlideRenderer } from '../SlideRenderer';
 import { DEFAULT_THEME, type Theme } from '../../../engine/theme';
+import { forceOverflow, OVERFLOWING_DECK } from '../../../test/forceOverflow';
 
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn(() => Promise.resolve()) }));
 vi.mock('mermaid', () => ({ default: { initialize: vi.fn(), render: vi.fn() } }));
@@ -25,6 +26,16 @@ describe('SlideRenderer smoke test', () => {
     const { user } = renderWithProviders(<SlideRenderer slide={slide} />);
     await user.click(screen.getByRole('link', { name: 'Read the report' }));
     expect(openUrl).toHaveBeenCalledWith('https://example.com/report');
+  });
+
+  it('shows the "Rescaled to fit" badge in the editor when a pane overflows', () => {
+    const restore = forceOverflow();
+    try {
+      const { container } = renderWithProviders(<SlideRenderer slide={parseDocument(OVERFLOWING_DECK).slides[0]} />);
+      expect(container.querySelector('.sl-overflow-badge')).not.toBeNull();
+    } finally {
+      restore();
+    }
   });
 
   it('does not open links from a thumbnail', async () => {

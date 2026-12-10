@@ -1,10 +1,34 @@
-import { groupProgressRuns } from '../../../layout/elementGrouping';
+import { bspPanes } from '../../../layout/elementGrouping';
+import { estimateElementLines } from '../../../layout/autoLayout';
 import type { SlideElement } from '../../../types';
 import type { SlideRenderContext } from '../context';
 import { hex } from '../colour';
 import { firstFont } from '../fonts';
 import { M, W } from '../geometry';
 import { addElements } from '../elements';
+
+const STACK_GAP = 0.2;
+
+/** Rough rendered height of a group, in lines. estimateElementLines counts a
+ *  code block as 2 whatever its length, so count its source lines here (plus
+ *  one for the language badge/padding). */
+function groupWeight(group: SlideElement[]): number {
+  const lines = group.reduce(
+    (n, el) => n + (el.type === 'code' ? el.value.split('\n').length + 1 : estimateElementLines(el)),
+    0,
+  );
+  return Math.max(2, lines);
+}
+
+/** Heights for groups stacked down bsp's right column: proportional to
+ *  their estimated content rather than an even split, so a long code block
+ *  isn't crushed into half the column beside a two-line list. */
+export function bspStackHeights(groups: SlideElement[][], totalH: number, gap: number): number[] {
+  const weights = groups.map(groupWeight);
+  const sum = weights.reduce((a, b) => a + b, 0);
+  const avail = totalH - gap * (groups.length - 1);
+  return weights.map((w) => (avail * w) / sum);
+}
 
 export function addBspSlide(ctx: SlideRenderContext) {
   const { s, slide, theme: t } = ctx;
@@ -25,41 +49,22 @@ export function addBspSlide(ctx: SlideRenderContext) {
   const GAP   = 0.3;
   const colW  = (W - M * 2 - GAP) / 2;
 
-  // Mirror preview: group consecutive progress bars, then apply same placement logic
-  const groups = groupProgressRuns(slide.elements);
-  if (groups.length < 2) {
+  // Same placement as the preview (bspPanes).
+  const panes = bspPanes(slide.elements);
+  if (!panes) {
     addElements(ctx, slide.elements, { x: M, y: bodyY, w: W - M * 2, h: bodyH });
     return;
   }
 
-  const isPureText = (g: SlideElement[]) =>
-    g.every((e) => e.type === 'paragraph' || e.type === 'list' || e.type === 'progress');
+  addElements(ctx, panes.left, { x: M, y: bodyY, w: colW, h: bodyH });
 
-  let leftGroup: SlideElement[];
-  let rightGroups: SlideElement[][];
-
-  if (groups.length === 2) {
-    if (!isPureText(groups[0]) && isPureText(groups[1])) {
-      leftGroup   = groups[1];
-      rightGroups = [groups[0]];
-    } else {
-      leftGroup   = groups[0];
-      rightGroups = [groups[1]];
-    }
-  } else {
-    leftGroup   = groups[0];
-    rightGroups = groups.slice(1);
-  }
-
-  addElements(ctx, leftGroup, { x: M, y: bodyY, w: colW, h: bodyH });
-
-  if (rightGroups.length === 1) {
-    addElements(ctx, rightGroups[0], { x: M + colW + GAP, y: bodyY, w: colW, h: bodyH });
-  } else {
-    const subH = (bodyH - 0.2) / 2;
-    addElements(ctx, rightGroups[0], { x: M + colW + GAP, y: bodyY,              w: colW, h: subH });
-    if (rightGroups[1]) {
-      addElements(ctx, rightGroups[1], { x: M + colW + GAP, y: bodyY + subH + 0.2, w: colW, h: subH });
-    }
-  }
+  // Each right-hand group gets its own box (addElements only draws code and
+  // callouts richly when they're alone in one), sized to its content. Every
+  // group is placed: the old even split silently dropped the third onwards.
+  const heights = bspStackHeights(panes.right, bodyH, STACK_GAP);
+  let y = bodyY;
+  panes.right.forEach((group, i) => {
+    addElements(ctx, group, { x: M + colW + GAP, y, w: colW, h: heights[i] });
+    y += heights[i] + STACK_GAP;
+  });
 }

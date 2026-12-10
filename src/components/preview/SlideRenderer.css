@@ -134,7 +134,7 @@
   min-height: 0;
   flex: 1;
 }
-/* Vertical centering (bsp panes/subpanes, split's text pane) has to target
+/* Vertical centering (bsp panes, split's text pane) has to target
    sl-pane-zoom, not the outer pane wrapper: sl-pane-inner and sl-pane-zoom
    above are both flex:1, so each always stretches to fill 100% of its
    parent's height regardless of content size — justify-content set on the
@@ -145,7 +145,6 @@
    two sides of the divider stay balanced against each other regardless of
    which side holds text vs. a diagram/code/table. */
 .sl-bsp__pane > .sl-pane-inner > .sl-pane-zoom,
-.sl-bsp__subpane > .sl-pane-inner > .sl-pane-zoom,
 .sl-split__right > .sl-pane-inner > .sl-pane-zoom {
   justify-content: center;
 }
@@ -285,8 +284,7 @@
    .sl-caption has to .sl-body on a full-width slide. */
 .sl-split__right > .sl-pane-inner .sl-caption,
 .sl-two-col__col > .sl-pane-inner .sl-caption,
-.sl-bsp__pane > .sl-pane-inner .sl-caption,
-.sl-bsp__subpane > .sl-pane-inner .sl-caption {
+.sl-bsp__pane > .sl-pane-inner .sl-caption {
   font-size: clamp(7px, 0.64em, 14px);
 }
 
@@ -365,8 +363,13 @@
   font-family: var(--sl-font-code);
   font-size: 0.82em;
   overflow: hidden;
+  /* overflow:hidden makes a flex item's automatic min-height 0, so inside a
+     pane's flex column (.sl-pane-zoom) the block would otherwise shrink to
+     absorb overflow: bottom lines hidden, and OverflowPane never sees enough
+     overflow to zoom the pane. Keep it at its full height instead. */
+  flex-shrink: 0;
 }
-.sl-code-inline pre { margin: 0; white-space: pre-wrap; overflow-wrap: break-word; text-indent: 0.75ch hanging; }
+.sl-code-inline pre { margin: 0; white-space: pre-wrap; overflow-wrap: break-word; text-indent: 0.75ch hanging each-line; }
 
 /* ── Title layout ────────────────────────────────────────────────────────── */
 
@@ -596,10 +599,9 @@
   position: relative;
   container-type: inline-size;
 }
-/* cqi here (not on sl-bsp__body/sl-bsp__right above) so it resolves against
-   this pane's own width rather than the full slide — see issue #159. */
-.sl-bsp__pane > .sl-pane-inner,
-.sl-bsp__subpane > .sl-pane-inner { font-size: clamp(8px, 5cqi, 24px); font-family: var(--sl-font-body); line-height: 1.6; }
+/* cqi here (not on sl-bsp__body above) so it resolves against this pane's
+   own width rather than the full slide — see issue #159. */
+.sl-bsp__pane > .sl-pane-inner { font-size: clamp(8px, 5cqi, 24px); font-family: var(--sl-font-body); line-height: 1.6; }
 .sl-bsp__divider {
   width: 1px;
   background: color-mix(in srgb, var(--sl-text) 15%, transparent);
@@ -608,23 +610,6 @@
   margin: 0 1%;
 }
 
-.sl-bsp__right {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  min-width: 0;
-}
-.sl-bsp__subpane {
-  flex: 1;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  padding: 0 3%;
-  min-height: 0;
-  position: relative;
-  container-type: inline-size;
-}
 /* ── Grid ────────────────────────────────────────────────────────────────── */
 
 .sl-grid { height: 100%; display: flex; flex-direction: column; }
@@ -677,7 +662,7 @@
 .slide-frame .hljs { background: transparent; color: var(--sl-code-text); }
 /* hljs sets `pre code.hljs { overflow-x: auto }` at specificity 0,1,2 which
    forces a scrollbar and blocks wrapping. Counter-override at 0,2,2. */
-.slide-frame pre code.hljs { overflow-x: hidden; white-space: pre-wrap; overflow-wrap: break-word; padding: 0; text-indent: 0.75ch hanging; }
+.slide-frame pre code.hljs { overflow-x: hidden; white-space: pre-wrap; overflow-wrap: break-word; padding: 0; text-indent: 0.75ch hanging each-line; }
 
 /* ── hljs light-theme tokens (GitHub light palette) ─────────────────────────
    Applied when a theme sets a light code_bg (data-code-scheme="light").
@@ -895,7 +880,12 @@
    which just clips a slide's fixed frame (no one scrolls during a talk). */
 .sl-code__body { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; position: relative; }
 .sl-code__block { flex: 1; padding: 2% 4%; overflow: auto; display: flex; flex-direction: column; }
-.sl-code__block pre { margin: 0; flex: 1; overflow: hidden; white-space: pre-wrap; background: var(--sl-code-bg); border-radius: 6px; padding: 2% 4%; }
+/* Code (not Mermaid) blocks fill the slide but never shrink below their
+   content: a stretched-and-clipped box hides the overflow from OverflowPane,
+   which then can't zoom the text down to fit. Mermaid keeps flex:1 so the
+   diagram scales via its own aspect ratio. */
+.sl-code__block--code { flex: 1 0 auto; }
+.sl-code__block pre { margin: 0; flex: 1 0 auto; overflow: hidden; white-space: pre-wrap; background: var(--sl-code-bg); border-radius: 6px; padding: 2% 4%; }
 .sl-code__block code { font-family: var(--sl-font-code); font-size: clamp(8px, 1.8cqi, 16px); color: var(--sl-code-text); white-space: pre-wrap; overflow-wrap: break-word; display: block; }
 .sl-code__mermaid { background: var(--sl-code-bg); }
 .sl-code__lang { font-size: clamp(7px, 1.4cqi, 11px); color: var(--sl-accent); font-family: var(--sl-font-code); text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 0.5em; }
