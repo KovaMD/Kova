@@ -247,7 +247,11 @@ mod tests {
     #[test]
     fn write_path_ending_in_dotdot_has_no_filename() {
         let t = TempDir::new("write-no-name");
-        let p = t.path().join("..");
+        // Plain form, as the save dialog gives it: in a Windows verbatim
+        // (\\?\) path, which TempDir's canonical path is, `..` is a literal
+        // name rather than the parent directory.
+        let base = PathBuf::from(strip_verbatim_prefix(s(t.path()).to_string()));
+        let p = base.join("..");
         assert_eq!(
             safe_write_path(s(&p)).unwrap_err(),
             "Invalid path: no filename"
