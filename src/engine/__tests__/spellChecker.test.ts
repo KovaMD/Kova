@@ -105,3 +105,35 @@ describe('custom words and ignore list', () => {
     expect(mod.getCustomWords()).toEqual([]);
   });
 });
+
+describe('spellCheck hyphenated words (Hunspell BREAK)', () => {
+  async function ready(): Promise<SpellMod> {
+    const mod = await freshModule();
+    await mod.initSpellChecker('en_GB');
+    return mod;
+  }
+
+  it('accepts a hyphenated word when every part is correct', async () => {
+    const { spellCheck } = await ready();
+    expect(spellCheck('correct-correct')).toBe(true);
+    expect(spellCheck('correct-correct-correct')).toBe(true);
+  });
+
+  it('rejects it when any part is misspelled', async () => {
+    const { spellCheck } = await ready();
+    expect(spellCheck('correct-wrogn')).toBe(false);
+    expect(spellCheck('wrogn-correct')).toBe(false);
+  });
+
+  it('counts learned words as correct parts', async () => {
+    const { spellCheck, addCustomWord } = await ready();
+    addCustomWord('Kova');
+    expect(spellCheck('Kova-correct')).toBe(true);
+  });
+
+  it('does not treat a lone or doubled hyphen as a free pass', async () => {
+    const { spellCheck } = await ready();
+    expect(spellCheck('wrogn-')).toBe(false);
+    expect(spellCheck('wrogn--')).toBe(false);
+  });
+});
