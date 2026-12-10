@@ -331,6 +331,8 @@ export default function App() {
     copyWithAssets: handleCopyWithAssets,
     runPdfExportCapture,
     runHtmlExportCapture,
+    exportNotice,
+    dismissExportNotice,
   } = useExports({
     visibleSlides,
     frontmatter,
@@ -677,6 +679,8 @@ export default function App() {
         }}
         onWhatsNewDismiss={dismissWhatsNew}
         warnMessage={warnMessage}
+        exportNotice={exportNotice}
+        onExportNoticeDismiss={dismissExportNotice}
         externalChangeOpen={doc.externalChangeOpen}
         onExternalChangeClose={doc.closeExternalChange}
         onExternalChangeReload={doc.reloadExternalChange}

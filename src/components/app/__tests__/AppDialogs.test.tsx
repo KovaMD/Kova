@@ -19,6 +19,8 @@ function baseProps(): AppDialogsProps {
     onWhatsNewOpen: vi.fn(),
     onWhatsNewDismiss: vi.fn(),
     warnMessage: null,
+    exportNotice: null,
+    onExportNoticeDismiss: vi.fn(),
     externalChangeOpen: false,
     onExternalChangeClose: vi.fn(),
     onExternalChangeReload: vi.fn(),
@@ -97,6 +99,18 @@ describe('AppDialogs', () => {
   it('shows the warning toast', () => {
     renderDialogs({ warnMessage: 'Something odd happened' });
     expect(screen.getByText('Something odd happened')).toBeTruthy();
+  });
+
+  it('shows the export notice and dismisses it', async () => {
+    const { user, props } = renderDialogs({ exportNotice: 'PDF export failed: disk full' });
+    expect(screen.getByText('PDF export failed: disk full')).toBeTruthy();
+    await user.click(screen.getByTitle('Dismiss'));
+    expect(props.onExportNoticeDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no export notice when there is none', () => {
+    renderDialogs();
+    expect(screen.queryByTitle('Dismiss')).toBeNull();
   });
 
   it('external-change dialog reloads or saves as, and ignores Escape', async () => {
