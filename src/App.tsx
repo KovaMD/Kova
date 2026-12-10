@@ -55,11 +55,8 @@ import { getPendingCli } from './cli/coldStart';
 import { OffscreenDeck } from './components/OffscreenDeck';
 import { DeckProvider, useDeckContextValue } from './components/preview/DeckContext';
 
+import { countWords } from './engine/wordCount';
 import './styles/global.css';
-
-function countWords(text: string): number {
-  return (text.match(/\b\w+\b/g) ?? []).length;
-}
 
 const EMPTY_SLIDES: Slide[] = [];
 const EMPTY_FM: Frontmatter = {};

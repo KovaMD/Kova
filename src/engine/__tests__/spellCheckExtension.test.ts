@@ -93,3 +93,13 @@ describe('extractWords', () => {
     expect(words(doc)).toEqual(['Before', 'notes', 'After', 'notes']);
   });
 });
+
+describe('extractWords with scripts that have no dictionary', () => {
+  it('skips Chinese runs but still checks the Latin words around them', () => {
+    expect(words('使用 Kova 制作演示文稿 with slides')).toEqual(['Kova', 'with', 'slides']);
+  });
+
+  it('skips Japanese and Korean text', () => {
+    expect(words('スライド 슬라이드 hello')).toEqual(['hello']);
+  });
+});

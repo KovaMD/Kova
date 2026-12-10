@@ -4,6 +4,8 @@ import { isSpellCheckerReady, onSpellCheckerChange, spellCheck } from './spellCh
 
 // ── Word extraction ───────────────────────────────────────────────────────────
 
+const NO_DICTIONARY_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
 interface WordRange { from: number; to: number; word: string }
 
 export function extractWords(doc: string): WordRange[] {
@@ -47,6 +49,10 @@ export function extractWords(doc: string): WordRange[] {
       let word = m[0];
       while (word.endsWith("'") || word.endsWith('’') || word.endsWith('-')) word = word.slice(0, -1);
       if (word.length < 2) continue;
+      // No dictionary covers scripts written without spaces between words, and
+      // the regex above would grab a whole Chinese/Japanese/Thai sentence as one
+      // "word" and underline it, so leave those runs alone.
+      if (NO_DICTIONARY_SCRIPT.test(word)) continue;
       // Dictionaries only spell contractions with the ASCII apostrophe, so
       // normalise before the lookup in run() below.
       word = word.replace(/’/g, "'");

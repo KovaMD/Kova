@@ -10,6 +10,7 @@ import { LogoControls } from '../inspector/LogoControls';
 import { FormatControls } from '../inspector/FormatControls';
 import type { FormatCmd } from './EditorPanel';
 import { useT } from '../../i18n';
+import { isImeComposing } from '../../platform/ime';
 
 interface Props {
   filePath: string | null;
@@ -269,7 +270,7 @@ function EditableRow({ label, value, placeholder, onChange, onFocus, onBlur }: {
         onChange={(e) => onChange(e.target.value)}
         onFocus={(e) => { onFocus?.(); e.currentTarget.style.borderBottomColor = 'var(--accent, var(--border))'; }}
         onBlur={(e) => { e.currentTarget.style.borderBottomColor = 'transparent'; onBlur(); }}
-        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+        onKeyDown={(e) => { if (!isImeComposing(e) && e.key === 'Enter') e.currentTarget.blur(); }}
         style={{
           flex: 1,
           minWidth: 0,
