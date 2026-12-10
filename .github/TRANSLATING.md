@@ -150,15 +150,28 @@ in **Settings → Appearance → Display language**.
 
 ## Using an LLM to translate
 
-We have no problem with using an LLM (ChatGPT, Claude, etc.) to generate a
-first pass at a translation — it's a reasonable way to get unstuck on a
-language you don't natively speak. But an LLM-generated translation file
-**must be sanity-checked by an actual speaker of that language** before it's
-opened as a PR. LLMs are fluent but not infallible, and a translation that
-reads plausibly to a non-speaker can still contain mistakes a native speaker
-would catch immediately (wrong register, unnatural phrasing, mistranslated
-idioms, wrong plural forms). Mention in the PR description that a locale was
-LLM-assisted and who checked it.
+Kova uses an LLM to draft new locales and to fill in keys that a locale is
+missing, so a language can ship before a native speaker has reviewed it.
+LLMs are fluent but not infallible: a translation that reads plausibly to a
+non-speaker can still contain mistakes a native speaker would catch at once
+(wrong register, unnatural phrasing, mistranslated idioms, wrong plural
+forms). So:
+
+- A machine-translated locale says so in a comment at the top of its file
+  (see `src/i18n/locales/es.ts`), along with its register and glossary, so
+  later passes stay consistent.
+- Keep each locale's established conventions. For example, German uses
+  informal "du" throughout, and Slovenian full sentences use formal "vi".
+- **Corrections from native speakers are always welcome**, whether as a PR or
+  as an issue that lists the strings to change. Once a speaker has reviewed a
+  locale, update the comment at the top of its file.
+
+If you use an LLM yourself for a contribution, mention it in the PR
+description along with who checked the result.
+
+`src/i18n/__tests__/locales.test.ts` checks every registered locale: no keys
+that are missing from `en.ts`, every `{{placeholder}}` kept, and an `other`
+form on every plural message. Run it with `npx vitest run src/i18n`.
 
 ## What not to do
 

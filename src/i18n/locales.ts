@@ -1,5 +1,6 @@
 import type { DeepPartial, Messages } from './types';
 import de from './locales/de';
+import es from './locales/es';
 import sl from './locales/sl';
 
 export interface LocaleDef {
@@ -13,6 +14,7 @@ export interface LocaleDef {
 export const LOCALES: LocaleDef[] = [
   { code: 'en', label: 'English', messages: null },
   { code: 'de', label: 'Deutsch', messages: de },
+  { code: 'es', label: 'Español', messages: es },
   { code: 'sl', label: 'Slovenščina', messages: sl },
 ];
 
