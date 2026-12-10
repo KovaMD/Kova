@@ -2,9 +2,27 @@ use crate::file_io;
 
 // Sanitise a filename stem: replace whitespace and characters that break Markdown
 // link syntax with underscores.
+/// Makes a file stem safe to drop into `![](assets/<stem>.<ext>)` and to copy
+/// to any OS. Each offending char becomes `_` (no collapsing):
+/// - whitespace and control chars;
+/// - `( ) [ ] " '`, which end the Markdown link or the HTML attribute;
+/// - `# ? %`, read as fragment, query and percent-escape in the URL;
+/// - `` < > ` \ | ``, which break the surrounding Markdown or HTML;
+/// - `: *`, which (with `? < > | \ "`) Windows forbids in file names.
 fn sanitise_stem(raw: &str) -> String {
     raw.chars()
-        .map(|c| if c.is_whitespace() || matches!(c, '(' | ')' | '[' | ']' | '"' | '\'') { '_' } else { c })
+        .map(|c| {
+            let unsafe_char = c.is_whitespace()
+                || c.is_control()
+                || matches!(
+                    c,
+                    '(' | ')' | '[' | ']' | '"' | '\''
+                        | '#' | '?' | '%'
+                        | '<' | '>' | '`' | '\\' | '|'
+                        | ':' | '*'
+                );
+            if unsafe_char { '_' } else { c }
+        })
         .collect()
 }
 
@@ -297,9 +315,33 @@ mod tests {
     }
 
     #[test]
-    fn sanitise_stem_keeps_other_punctuation() {
-        // Characterisation: only whitespace and ( ) [ ] " ' are replaced.
-        assert_eq!(sanitise_stem("a#b%c<d>e`f{g}h\\i!j"), "a#b%c<d>e`f{g}h\\i!j");
+    fn sanitise_stem_replaces_url_and_markdown_breakers() {
+        // # starts a fragment, ? a query, % a percent-escape (a stray one makes
+        // decodeURIComponent throw); < > ` \ | break the Markdown/HTML around
+        // the link.
+        assert_eq!(sanitise_stem("slide#2"), "slide_2");
+        assert_eq!(sanitise_stem("what?"), "what_");
+        assert_eq!(sanitise_stem("100%"), "100_");
+        assert_eq!(sanitise_stem("a<b>c`d\\e|f"), "a_b_c_d_e_f");
+    }
+
+    #[test]
+    fn sanitise_stem_replaces_windows_invalid_chars() {
+        // A name made on Linux/macOS must still copy to a Windows machine.
+        assert_eq!(sanitise_stem("12:30 *final*"), "12_30__final_");
+    }
+
+    #[test]
+    fn sanitise_stem_replaces_control_chars() {
+        assert_eq!(sanitise_stem("a\u{0}b\u{1b}c\u{7f}d"), "a_b_c_d");
+    }
+
+    #[test]
+    fn sanitise_stem_keeps_harmless_punctuation() {
+        assert_eq!(
+            sanitise_stem("a{b}c!d&e-f_g.h,i;j=k+l~m@n$o^p"),
+            "a{b}c!d&e-f_g.h,i;j=k+l~m@n$o^p",
+        );
     }
 
     #[test]

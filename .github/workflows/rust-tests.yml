@@ -1,0 +1,50 @@
+name: Rust Tests
+
+# Runs the Rust unit tests (cargo test) on Windows and macOS. Linux is
+# already covered: nix-build compiles the crate and runs cargo test as part
+# of the flake build. Without this job the platform-specific Rust (window
+# placement, wake lock, PDF output paths, file I/O guards) was only ever
+# tested on Linux, and PR CI never compiled it for Windows or macOS at all.
+on:
+  push:
+    branches: [main]
+    paths: ['src-tauri/**', .github/workflows/rust-tests.yml]
+  pull_request:
+    paths: ['src-tauri/**', .github/workflows/rust-tests.yml]
+
+jobs:
+  cargo-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Install Rust (stable)
+        uses: dtolnay/rust-toolchain@3c5f7ea28cd621ae0bf5283f0e981fb97b8a7af9 # stable as of 2026-05-15
+        with:
+          toolchain: stable
+
+      - name: Cache Rust build artefacts
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            src-tauri/target/
+          key: ${{ matrix.os }}-cargo-test-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ matrix.os }}-cargo-test-
+
+      # tauri.conf.json points frontendDist at ../dist; the tests don't need
+      # the real frontend, so an empty directory saves a full npm build.
+      - name: Stub frontend dist
+        shell: bash
+        run: mkdir -p dist
+
+      - name: cargo test
+        working-directory: src-tauri
+        run: cargo test --locked

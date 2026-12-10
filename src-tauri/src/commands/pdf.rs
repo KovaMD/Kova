@@ -539,6 +539,7 @@ mod platform_linux {
 #[cfg(test)]
 mod tests {
     use super::{validate_output_path, PdfPageSpec};
+    use crate::file_io::strip_verbatim_prefix;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     /// The exact JSON shape the frontend sends as the `page` argument
@@ -590,12 +591,19 @@ mod tests {
         dir
     }
 
+    /// What validate_output_path should return for `<dir>/deck.pdf`: the
+    /// canonical path, minus the Windows `\\?\` prefix it deliberately strips.
+    fn expected_output(dir: &std::path::Path) -> std::path::PathBuf {
+        let canonical = std::fs::canonicalize(dir).unwrap().join("deck.pdf");
+        std::path::PathBuf::from(strip_verbatim_prefix(canonical.into_os_string().into_string().unwrap()))
+    }
+
     #[test]
     fn accepts_path_in_existing_directory() {
         let dir = temp_scratch_dir("ok");
         let out = dir.join("deck.pdf");
         let validated = validate_output_path(out.to_str().unwrap()).unwrap();
-        let expected = std::fs::canonicalize(&dir).unwrap().join("deck.pdf");
+        let expected = expected_output(&dir);
         assert_eq!(std::path::PathBuf::from(validated), expected);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -606,7 +614,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         let out = dir.join("sub").join("..").join("deck.pdf");
         let validated = validate_output_path(out.to_str().unwrap()).unwrap();
-        let expected = std::fs::canonicalize(&dir).unwrap().join("deck.pdf");
+        let expected = expected_output(&dir);
         assert_eq!(std::path::PathBuf::from(validated), expected);
         let _ = std::fs::remove_dir_all(&dir);
     }
