@@ -72,16 +72,13 @@ function setup(overrides: Partial<UseExportsOptions> = {}) {
   return { result, offscreen };
 }
 
-let alertSpy: ReturnType<typeof vi.spyOn>;
 let errorSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
   errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => {
-  alertSpy.mockRestore();
   errorSpy.mockRestore();
 });
 
@@ -100,7 +97,7 @@ describe('useExports: PPTX', () => {
       defaultPath: '/docs/talk.pptx',
     });
     expect(ipc.writeFileBytes).toHaveBeenCalledWith('/out/deck.pptx', 'UFBUWA==');
-    expect(alertSpy).not.toHaveBeenCalled();
+    expect(result.current.exportNotice).toBeNull();
   });
 
   it('defaults to presentation.pptx for an unsaved document', async () => {
@@ -112,12 +109,12 @@ describe('useExports: PPTX', () => {
     expect(ipc.writeFileBytes).toHaveBeenCalledWith('/out/a.PPTX', 'x');
   });
 
-  it('alerts with warnings after a successful export', async () => {
+  it('shows a notice with warnings after a successful export', async () => {
     engine.exportToPptx.mockResolvedValue({ base64: 'x', warnings: ['w1', 'w2'] });
     dialog.save.mockResolvedValue('/out/a.pptx');
     const { result } = setup();
     await act(() => result.current.exportPptx());
-    expect(alertSpy).toHaveBeenCalledWith(
+    expect(result.current.exportNotice).toBe(
       t('app.exportCompleteWithWarnings', { count: 2, warnings: 'w1\nw2' }),
     );
   });
@@ -128,7 +125,7 @@ describe('useExports: PPTX', () => {
     const { result } = setup();
     await act(() => result.current.exportPptx());
     expect(ipc.writeFileBytes).not.toHaveBeenCalled();
-    expect(alertSpy).not.toHaveBeenCalled();
+    expect(result.current.exportNotice).toBeNull();
   });
 
   it('does nothing with no visible slides', async () => {
@@ -138,13 +135,34 @@ describe('useExports: PPTX', () => {
     expect(dialog.save).not.toHaveBeenCalled();
   });
 
-  it('alerts on failure', async () => {
+  it('shows a notice on failure', async () => {
     engine.exportToPptx.mockResolvedValue({ base64: 'x', warnings: [] });
     dialog.save.mockResolvedValue('/out/a.pptx');
     ipc.writeFileBytes.mockRejectedValueOnce(new Error('disk full'));
     const { result } = setup();
     await act(() => result.current.exportPptx());
-    expect(alertSpy).toHaveBeenCalledWith(t('app.pptxExportFailed', { error: 'Error: disk full' }));
+    expect(result.current.exportNotice).toBe(t('app.pptxExportFailed', { error: 'Error: disk full' }));
+  });
+
+  it('dismissExportNotice clears the notice', async () => {
+    engine.exportToPptx.mockResolvedValue({ base64: 'x', warnings: ['w'] });
+    dialog.save.mockResolvedValue('/out/a.pptx');
+    const { result } = setup();
+    await act(() => result.current.exportPptx());
+    expect(result.current.exportNotice).not.toBeNull();
+    act(() => result.current.dismissExportNotice());
+    expect(result.current.exportNotice).toBeNull();
+  });
+
+  it('a new export clears the previous notice', async () => {
+    engine.exportToPptx.mockResolvedValueOnce({ base64: 'x', warnings: ['w'] });
+    engine.exportToPptx.mockResolvedValueOnce({ base64: 'x', warnings: [] });
+    dialog.save.mockResolvedValue('/out/a.pptx');
+    const { result } = setup();
+    await act(() => result.current.exportPptx());
+    expect(result.current.exportNotice).not.toBeNull();
+    await act(() => result.current.exportPptx());
+    expect(result.current.exportNotice).toBeNull();
   });
 });
 
@@ -166,10 +184,10 @@ describe('useExports: PDF', () => {
     expect(offscreen.runCapture.mock.calls[0][0]).toEqual(slides(2));
     expect(engine.exportPdfNative).toHaveBeenCalledWith(elements, aspectRatio, '/out/deck.pdf', opts);
     expect(engine.exportToPdf).not.toHaveBeenCalled();
-    expect(alertSpy).not.toHaveBeenCalled();
+    expect(result.current.exportNotice).toBeNull();
   });
 
-  it('falls back to raster when native fails, and alerts the reason and warnings', async () => {
+  it('falls back to raster when native fails, and shows the reason and warnings', async () => {
     engine.exportPdfNative.mockRejectedValue(new Error('no backend'));
     engine.exportToPdf.mockResolvedValue({ base64: 'UERG', warnings: ['w1'] });
     dialog.save.mockResolvedValue('/out/deck.pdf');
@@ -178,20 +196,20 @@ describe('useExports: PDF', () => {
 
     expect(engine.exportToPdf).toHaveBeenCalledWith(elements, theme, aspectRatio);
     expect(ipc.writeFileBytes).toHaveBeenCalledWith('/out/deck.pdf', 'UERG');
-    expect(alertSpy).toHaveBeenCalledWith(
+    expect(result.current.exportNotice).toBe(
       t('app.pdfExportFallback') +
       `\n\n${t('app.pdfExportFallbackReason', { error: 'Error: no backend' })}` +
       '\n\nw1',
     );
   });
 
-  it('alerts when both native and raster fail', async () => {
+  it('shows a notice when both native and raster fail', async () => {
     engine.exportPdfNative.mockRejectedValue(new Error('no backend'));
     engine.exportToPdf.mockRejectedValue(new Error('raster broke'));
     dialog.save.mockResolvedValue('/out/deck.pdf');
     const { result } = setup();
     await act(() => result.current.exportPdf());
-    expect(alertSpy).toHaveBeenCalledWith(t('app.pdfExportFailed', { error: 'Error: raster broke' }));
+    expect(result.current.exportNotice).toBe(t('app.pdfExportFailed', { error: 'Error: raster broke' }));
   });
 
   it('is a no-op while any capture is in flight', async () => {
@@ -208,7 +226,7 @@ describe('useExports: PDF', () => {
     expect(offscreen.runCapture).not.toHaveBeenCalled();
   });
 
-  it('runPdfExportCapture reports the outcome instead of alerting', async () => {
+  it('runPdfExportCapture reports the outcome without a notice', async () => {
     engine.exportPdfNative.mockRejectedValue('nope');
     engine.exportToPdf.mockResolvedValue({ base64: 'b', warnings: ['w'] });
     const { result } = setup();
@@ -218,7 +236,7 @@ describe('useExports: PDF', () => {
     });
     expect(outcome).toEqual({ warnings: ['w'], usedFallback: true, fallbackReason: 'nope' });
     expect(ipc.writeFileBytes).toHaveBeenCalledWith('/cli/out.pdf', 'b');
-    expect(alertSpy).not.toHaveBeenCalled();
+    expect(result.current.exportNotice).toBeNull();
   });
 });
 
@@ -238,16 +256,16 @@ describe('useExports: HTML', () => {
     expect(offscreen.runCapture.mock.calls[0][2]).toBeUndefined();
     expect(engine.buildInteractiveDocument).toHaveBeenCalledWith(elements, aspectRatio, slides(2));
     expect(ipc.writeFile).toHaveBeenCalledWith('/out/deck.html', '<html></html>');
-    expect(alertSpy).not.toHaveBeenCalled();
+    expect(result.current.exportNotice).toBeNull();
   });
 
-  it('alerts on failure', async () => {
+  it('shows a notice on failure', async () => {
     engine.buildInteractiveDocument.mockRejectedValue(new Error('bad'));
     dialog.save.mockResolvedValue('/out/deck.html');
     const { result } = setup();
     await act(() => result.current.exportHtml());
     expect(ipc.writeFile).not.toHaveBeenCalled();
-    expect(alertSpy).toHaveBeenCalledWith(t('app.htmlExportFailed', { error: 'Error: bad' }));
+    expect(result.current.exportNotice).toBe(t('app.htmlExportFailed', { error: 'Error: bad' }));
   });
 
   it('is a no-op while a capture is in flight', async () => {
@@ -267,21 +285,21 @@ describe('useExports: Print', () => {
     expect(offscreen.runCapture.mock.calls[0][2]).toBe('print');
     expect(engine.printPresentation).toHaveBeenCalledWith(elements, theme, aspectRatio);
     expect(dialog.save).not.toHaveBeenCalled();
-    expect(alertSpy).not.toHaveBeenCalled();
+    expect(result.current.exportNotice).toBeNull();
   });
 
-  it('alerts with warnings', async () => {
+  it('shows a notice with warnings', async () => {
     engine.printPresentation.mockResolvedValue({ warnings: ['w'] });
     const { result } = setup();
     await act(() => result.current.print());
-    expect(alertSpy).toHaveBeenCalledWith(t('app.printCompleteWithWarnings', { count: 1, warnings: 'w' }));
+    expect(result.current.exportNotice).toBe(t('app.printCompleteWithWarnings', { count: 1, warnings: 'w' }));
   });
 
-  it('logs failures without alerting', async () => {
+  it('logs failures without a notice', async () => {
     engine.printPresentation.mockRejectedValue(new Error('no printer'));
     const { result } = setup();
     await act(() => result.current.print());
-    expect(alertSpy).not.toHaveBeenCalled();
+    expect(result.current.exportNotice).toBeNull();
     expect(errorSpy).toHaveBeenCalledWith('Print failed:', expect.any(Error));
   });
 
@@ -337,12 +355,12 @@ describe('useExports: Copy with Assets', () => {
     expect(ipc.copyFileWithAssets).not.toHaveBeenCalled();
   });
 
-  it('logs failures without alerting', async () => {
+  it('logs failures without a notice', async () => {
     dialog.save.mockResolvedValue('/out/copy.md');
     ipc.copyFileWithAssets.mockRejectedValueOnce(new Error('denied'));
     const { result } = setup();
     await act(() => result.current.copyWithAssets());
-    expect(alertSpy).not.toHaveBeenCalled();
+    expect(result.current.exportNotice).toBeNull();
     expect(errorSpy).toHaveBeenCalledWith('Copy with assets failed:', expect.any(Error));
   });
 });

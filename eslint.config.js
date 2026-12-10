@@ -32,6 +32,9 @@ export default tseslint.config(
     rules: {
       "react-hooks/rules-of-hooks": "error",
       "react-hooks/exhaustive-deps": "error",
+      // Native alert/confirm/prompt block the window and look foreign;
+      // surface results through InfoBanner or the warn toast (card P6-04).
+      "no-alert": "error",
 
       // Recommended rules that the existing source already trips. Kept as
       // warnings so the lint step passes without rewriting source in the

@@ -26,6 +26,10 @@ export interface AppDialogsProps {
   // Transient warning toast
   warnMessage: string | null;
 
+  // Export / print result needing attention (failure, fallback, warnings)
+  exportNotice: string | null;
+  onExportNoticeDismiss: () => void;
+
   // External file change (dirty: blocking modal; clean: banner)
   externalChangeOpen: boolean;
   onExternalChangeClose: () => void;
@@ -66,6 +70,7 @@ export function AppDialogs({
   missingThemeId, onMissingThemeInstalled, onMissingThemeDismiss,
   showWhatsNew, onWhatsNewOpen, onWhatsNewDismiss,
   warnMessage,
+  exportNotice, onExportNoticeDismiss,
   externalChangeOpen, onExternalChangeClose, onExternalChangeReload, onExternalChangeSaveAs,
   externalReloadBannerOpen, onExternalReloadBannerDismiss,
   pdfOptionsOpen, pdfPerPage, pdfNotesOn, pdfHasNotes,
@@ -110,6 +115,10 @@ export function AppDialogs({
           }]}
           onDismiss={onWhatsNewDismiss}
         />
+      )}
+
+      {exportNotice && (
+        <InfoBanner message={exportNotice} onDismiss={onExportNoticeDismiss} />
       )}
 
       {warnMessage && (
