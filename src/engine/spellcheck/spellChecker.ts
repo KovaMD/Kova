@@ -147,9 +147,20 @@ export function spellCheck(word: string): boolean {
   if (customWords.has(lc) || ignored.has(lc)) return true;
   const cached = spellCheckCache.get(word);
   if (cached !== undefined) return cached;
-  const result = active.check(word);
+  const result = active.check(word) || checkHyphenParts(word);
   spellCheckCache.set(word, result);
   return result;
+}
+
+// Hunspell's default BREAK rule: a hyphenated word the dictionary doesn't list
+// as a whole ("well-known", "E-Mail", "PDF-ja") is correct when every part is.
+// typo-js doesn't implement BREAK, so without this every such word was
+// underlined. Each part goes back through spellCheck(), so learned and ignored
+// words still count. Part by part is also how Hunspell flags the whole token.
+function checkHyphenParts(word: string): boolean {
+  if (!word.includes('-')) return false;
+  const parts = word.split('-').filter(Boolean);
+  return parts.length > 1 && parts.every((part) => spellCheck(part));
 }
 
 export function spellSuggest(word: string): string[] {
