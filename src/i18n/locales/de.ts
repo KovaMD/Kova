@@ -8,7 +8,7 @@ const de: DeepPartial<Messages> = {
     saveAs: 'Speichern unter…', // Save As…
     close: 'Schließen', // Close
     back: 'Zurück', // Back
-    dismiss: 'Verwerfen', // Dismiss
+    dismiss: 'Schließen', // Dismiss
     ok: 'OK', // OK
     open: 'Öffnen', // Open
     discard: 'Verwerfen', // Discard
@@ -107,7 +107,7 @@ const de: DeepPartial<Messages> = {
     fontFieldBody: 'Fließtext', // Body
     fontFieldCode: 'Code', // Code
     fontUnavailableWarning: '"{{font}}" ist auf diesem Computer nicht installiert. Kova verwendet hier ersatzweise eine andere Schriftart — und dieselbe Ersetzung kann auf einem anderen Betriebssystem anders (oder gar nicht) ausfallen, sodass diese Präsentation an anderer Stelle abweichend aussehen kann.', // "{{font}}" isn't installed on this computer. Kova is falling back to a substitute font here — and the same substitution may happen differently (or not at all) on another OS, so this deck may look different when opened elsewhere.
-    overriddenHint: 'Überschrieben - unterscheidet sich vom Standard-Design', // Overridden — differs from the theme default
+    overriddenHint: 'Überschrieben — weicht vom Design-Standard ab', // Overridden — differs from the theme default
     themeLibraryTitle: 'Weitere Designs', // More Themes
     themeLibraryLoading: 'Wird geladen…', // Loading…
     themeLibraryError: 'themes.kova.md konnte nicht erreicht werden', // Could not reach themes.kova.md
@@ -227,7 +227,13 @@ const de: DeepPartial<Messages> = {
     directivePoll: 'Link auf Umfrage mit QR-Code', // Poll link with QR code
     directiveProgress: 'Fortschrittsbalken', // Progress bar
     directiveSheet: 'Rechne die folgende Tabelle durch', // Compute the table below
-    directiveLet: 'Definiere einen Wert für !sheet Tabellen', // Define a value for !sheet tables
+    directiveLet: 'Definiere einen Wert für !sheet-Tabellen', // Define a value for !sheet tables
+    calloutNote: 'Hinweisbox: Notiz', // Note callout
+    calloutInfo: 'Hinweisbox: Info', // Info callout
+    calloutTip: 'Hinweisbox: Tipp', // Tip callout
+    calloutWarning: 'Hinweisbox: Warnung', // Warning callout
+    calloutDanger: 'Hinweisbox: Gefahr', // Danger callout
+    calloutAlias: 'Alias für [!{{style}}]', // Alias for [!{{style}}]
     menuAddToDictionary: 'Zum Kova-Wörterbuch hinzufügen', // Add to Kova's dictionary
     menuIgnore: 'Ignorieren', // Ignore
     insertTableTitle: 'Tabelle einfügen', // Insert Table
@@ -242,7 +248,7 @@ const de: DeepPartial<Messages> = {
     playVideo: 'Video abspielen', // Play video
     rescaledToFit: 'Größe angepasst/skaliert', // rescaled to fit
     noTitledSlidesFound: 'Keine Folien mit Titel gefunden', // No titled slides found
-    pollQrUnavailable: 'QR Code ist nicht verfügbar', // QR code unavailable
+    pollQrUnavailable: 'QR-Code nicht verfügbar', // QR code unavailable
   },
   modals: {
     importPptxTitle: 'Aus PowerPoint importieren', // Import from PowerPoint
@@ -308,8 +314,8 @@ const de: DeepPartial<Messages> = {
     menuEdit: 'Bearbeiten', // Edit
     menuNew: 'Neu', // New
     menuOpen: 'Öffnen', // Open
-    menuOpenRecent: 'Zuletzt verwendet/geöffnet', // Open Recent
-    menuNoRecentFiles: 'Bisher keine Dateien verwendet', // No Recent Files
+    menuOpenRecent: 'Zuletzt geöffnet', // Open Recent
+    menuNoRecentFiles: 'Keine zuletzt geöffneten Dateien', // No Recent Files
     menuClearMenu: 'Menü leeren', // Clear Menu
     menuImport: 'Importieren', // Import
     menuImportFromPowerPoint: 'Aus PowerPoint …', // From PowerPoint…
@@ -370,7 +376,7 @@ const de: DeepPartial<Messages> = {
     includeSpeakerNotes: 'Referenten-Notizen einschließen (Handout){{noneNote}}', // Include speaker notes (handout){{noneNote}}
     includeSpeakerNotesNone: ' — keine in diesem Foliensatz', //  — none in this deck
     exportAction: 'Exportieren', // Export
-    whatsNewMessage: "Kova auf Version v{{version}} angehoben — hier die Neuerungen.", // Kova updated to v{{version}} — here's what's new.
+    whatsNewMessage: "Kova wurde auf v{{version}} aktualisiert — hier sind die Neuerungen.", // Kova updated to v{{version}} — here's what's new.
     whatsNewAction: 'Release Notes ansehen', // View release notes
     unsavedChangesTitle: 'Nicht gespeicherte Änderungen', // Unsaved changes
     unsavedChangesMessage: 'Du hast ungespeicherte Änderungen. Möchtest du erst speichern?', // You have unsaved changes. Save before continuing?
@@ -391,7 +397,7 @@ const de: DeepPartial<Messages> = {
   },
   settings: {
     windowTitle: 'Einstellungen', // Settings
-    searchPlaceholder: 'Such-Einstellungen ...', // Search settings…
+    searchPlaceholder: 'Einstellungen durchsuchen…', // Search settings…
     sectionAppearance: 'Erscheinungsbild', // Appearance
     appTheme: 'App-Design', // App theme
     themeAuto: 'Automatisch', // Auto
@@ -448,7 +454,7 @@ const de: DeepPartial<Messages> = {
     displayModeMirror: 'Spiegeln', // Mirror
     windowedPresenterView: 'Fensterdarstellung für Präsentierende', // Windowed presenter view
     windowedPresenterViewDescription: 'Behalte die Präsentations-Darstellung in einem normalen Fenster statt bildschirmfüllend, damit du die Größe verändern oder ein Fenster danebensetzen kannst.', // Keep the presenter view in a normal window instead of fullscreen, so you can resize it or place another window alongside it.
-    alwaysOnTop: 'Immer oben auf', // Always on top
+    alwaysOnTop: 'Immer im Vordergrund', // Always on top
     alwaysOnTopDescription: 'Behalte die Präsentations-Darstellung oberhalb von anderen Programmen, damit weder Video-Anrufe noch andere Fenster sie verdecken können.', // Keep the presenter window above other apps, so a video call or another window can't cover it.
     laserPointerColour: 'Farbe des Laserpointers', // Laser pointer colour
     showProgressBar: 'Fortschrittsbalken anzeigen', // Show progress bar
@@ -460,7 +466,7 @@ const de: DeepPartial<Messages> = {
     countdownTarget: 'Zielwert für Ablaufzähler', // Countdown target
     countdownTargetDescription: 'Zählt herunter von einem Präsentationsumfang, statt hochzuzählen. Schaltet auf rot, sobald der Zähler überläuft. Wird bei jeder Präsentation neu verwendet.', // Counts down from a talk length instead of counting up, turning red once you run over. Reused every time you present.
     countdownOff: 'Inaktiv', // Off
-    countdownMinutes: '{{count}} Minuten', // {{count}}m
+    countdownMinutes: '{{count}} Min.', // {{count}}m
     notesFontSize: 'Schriftgröße der Notizen', // Notes font size
     fontSizeSmall: 'Klein', // Small
     fontSizeMedium: 'Mittel', // Medium
@@ -493,11 +499,11 @@ const de: DeepPartial<Messages> = {
     aboutLinkVscode: 'Erweiterung für VS Code', // VS Code extension
     aboutLinkVscodeDescription: 'Kova Folien in VS Code bearbeiten und ansehen', // Edit and preview Kova slides in VS Code
     aboutLinkSupport: 'Auf Open Collective unterstützen', // Support on Open Collective
-    aboutLinkSupportDescription: 'Kova gibt es kostenlos durch Beiträge von Freiwilligen', // Kova is free and community funded
+    aboutLinkSupportDescription: 'Kova ist kostenlos und wird von der Community finanziert', // Kova is free and community funded
     aboutLinkCommunity: 'Chat in der Community', // Community chat
     aboutLinkCommunityDescription: 'Austausch mit anderen Benutzern über die Matrix Plattform', // Talk with other users on Matrix
     showLicenses: 'Lizenzen', // Licenses
-    aboutLicensesDescription: 'Open Source Pakete, die Kova nutzt', // Open source packages used by Kova
+    aboutLicensesDescription: 'Open-Source-Pakete, die Kova nutzt', // Open source packages used by Kova
   },
 } as const;
 
