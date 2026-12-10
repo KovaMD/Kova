@@ -29,13 +29,27 @@ fn file_matches_bytes(path: &std::path::Path, bytes: &[u8]) -> bool {
     }
 }
 
-// Write `bytes` into `assets_dir` under `{stem}.{ext}`, appending a numeric
-// suffix on name collisions. If a colliding file already holds identical
-// content, its name is reused instead of writing a fresh copy — this avoids
-// piling up duplicate `-1`, `-2`, ... copies when the same asset is removed
-// and re-added (its old, now-orphaned file is still sitting in assets_dir).
-fn write_bytes_to_assets(bytes: &[u8], stem: &str, ext: &str, assets_dir: &std::path::Path) -> Result<String, String> {
-    use std::io::Write;
+// Claim a unique filename in `assets_dir`, starting at `{stem}.{ext}` and
+// then trying `{stem}-1.{ext}`, `{stem}-2.{ext}`, ... on collisions.
+//
+// For each candidate name:
+// - If the name is free, it is claimed atomically and `write` is called with
+//   the freshly created (empty) file handle and its path to fill it in.
+// - If the name is taken and `matches_existing` says the file already holds
+//   identical content, that name is reused and nothing is written. This
+//   avoids piling up duplicate `-1`, `-2`, ... copies when the same asset is
+//   removed and re-added (its old, now-orphaned file is still in assets_dir).
+//
+// `err_prefix` is used for unexpected I/O errors when claiming a name, so
+// each caller keeps its own error wording.
+fn claim_unique_asset(
+    assets_dir: &std::path::Path,
+    stem: &str,
+    ext: &str,
+    err_prefix: &str,
+    mut matches_existing: impl FnMut(&std::path::Path) -> Result<bool, String>,
+    write: impl FnOnce(std::fs::File, &std::path::Path) -> Result<(), String>,
+) -> Result<String, String> {
     let mut name = format!("{stem}.{ext}");
     let mut counter = 1u32;
     loop {
@@ -47,20 +61,34 @@ fn write_bytes_to_assets(bytes: &[u8], stem: &str, ext: &str, assets_dir: &std::
         // if it's taken) instead of exists()-then-write, which two concurrent
         // Tauri command invocations could both pass before either had written.
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&dest) {
-            Ok(mut f) => {
-                f.write_all(bytes).map_err(|e| format!("Cannot write asset: {e}"))?;
+            Ok(f) => {
+                write(f, &dest)?;
                 return Ok(name);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                if file_matches_bytes(&dest, bytes) {
+                if matches_existing(&dest)? {
                     return Ok(name);
                 }
                 name = format!("{stem}-{counter}.{ext}");
                 counter += 1;
             }
-            Err(e) => return Err(format!("Cannot write asset: {e}")),
+            Err(e) => return Err(format!("{err_prefix}: {e}")),
         }
     }
+}
+
+// Write `bytes` into `assets_dir` under `{stem}.{ext}`, appending a numeric
+// suffix on name collisions and reusing an existing identical file's name.
+fn write_bytes_to_assets(bytes: &[u8], stem: &str, ext: &str, assets_dir: &std::path::Path) -> Result<String, String> {
+    use std::io::Write;
+    claim_unique_asset(
+        assets_dir,
+        stem,
+        ext,
+        "Cannot write asset",
+        |dest| Ok(file_matches_bytes(dest, bytes)),
+        |mut f, _dest| f.write_all(bytes).map_err(|e| format!("Cannot write asset: {e}")),
+    )
 }
 
 /// Copies `src` into `{dest_dir}/assets/`, creating the directory if needed.
@@ -81,70 +109,28 @@ pub fn copy_image_to_assets(src: String, dest_dir: String) -> Result<String, Str
     // by a previously-removed reference to this same source — and reuse its
     // name instead of writing yet another duplicate.
     let mut src_bytes: Option<Vec<u8>> = None;
-    let mut name = format!("{stem}.{ext}");
-    let mut counter = 1u32;
-    loop {
-        if counter > 10_000 {
-            return Err("Too many files with the same name in assets/".into());
-        }
-        let dest = assets_dir.join(&name);
-        // create_new atomically claims the filename (fails with AlreadyExists
-        // if it's taken) instead of exists()-then-copy, which two concurrent
-        // Tauri command invocations could both pass before either had written.
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&dest) {
-            Ok(f) => {
-                drop(f); // release the handle before fs::copy re-opens the same path
-                std::fs::copy(&src_path, &dest)
-                    .map_err(|e| format!("Cannot copy image: {e}"))?;
-                return Ok(name);
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                let bytes = match &src_bytes {
-                    Some(b) => b,
-                    None => {
-                        let read = std::fs::read(&src_path).map_err(|e| format!("Cannot read source file: {e}"))?;
-                        src_bytes.get_or_insert(read)
-                    }
-                };
-                if file_matches_bytes(&dest, bytes) {
-                    return Ok(name);
+    claim_unique_asset(
+        &assets_dir,
+        &stem,
+        ext,
+        "Cannot copy image",
+        |dest| {
+            let bytes = match &src_bytes {
+                Some(b) => b,
+                None => {
+                    let read = std::fs::read(&src_path).map_err(|e| format!("Cannot read source file: {e}"))?;
+                    src_bytes.get_or_insert(read)
                 }
-                name = format!("{stem}-{counter}.{ext}");
-                counter += 1;
-            }
-            Err(e) => return Err(format!("Cannot copy image: {e}")),
-        }
-    }
-}
-
-// Scans markdown `content` for local `assets/…` references (in any syntax —
-// Markdown image links, `<img>`/`<video>` tags, `!video[]()`, etc. — since it
-// just looks for the literal "assets/" substring) and returns the raw
-// relative-path tokens, e.g. `assets/foo.png`, `assets/my%20file.jpg`.
-fn find_asset_tokens(content: &str) -> std::collections::HashSet<String> {
-    let mut refs: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let needle = "assets/";
-    let mut start = 0usize;
-    while let Some(rel) = content[start..].find(needle) {
-        let abs = start + rel;
-        let rest = &content[abs..];
-        let end = rest
-            .find(|c: char| matches!(c, ')' | '"' | '\'' | ' ' | '\t' | '\n' | '\r'))
-            .unwrap_or(rest.len());
-        if end > needle.len() {
-            refs.insert(rest[..end].to_string());
-        }
-        start = abs + 1; // advance past this match to avoid re-scanning
-    }
-    refs
-}
-
-/// Scans a markdown file for local `assets/…` references and returns them as
-/// relative paths (e.g. `["assets/foo.png", "assets/bar.jpg"]`).
-#[tauri::command]
-pub fn scan_asset_refs(file_path: String) -> Result<Vec<String>, String> {
-    let content = file_io::read(&file_path)?;
-    Ok(find_asset_tokens(&content).into_iter().collect())
+            };
+            Ok(file_matches_bytes(dest, bytes))
+        },
+        |f, dest| {
+            drop(f); // release the handle before fs::copy re-opens the same path
+            std::fs::copy(&src_path, dest)
+                .map(|_| ())
+                .map_err(|e| format!("Cannot copy image: {e}"))
+        },
+    )
 }
 
 /// Writes `content` to `dest_path` and, if `asset_refs` is non-empty,
@@ -160,8 +146,7 @@ pub fn copy_file_with_assets(
     let safe_src  = file_io::safe_read_path(&src_path)?;
     let safe_dest = file_io::safe_write_path(&dest_path)?;
 
-    std::fs::write(&safe_dest, &content)
-        .map_err(|e| format!("Cannot write destination: {e}"))?;
+    file_io::write(&dest_path, &content)?;
 
     if asset_refs.is_empty() {
         return Ok(());
@@ -235,6 +220,10 @@ pub fn read_file_b64(path: String) -> Result<String, String> {
     let ext = safe.extension()
         .and_then(|e| e.to_str())
         .map(|e| e.to_ascii_lowercase());
+    // The image and video extensions here must stay the same as
+    // IMAGE_EXTENSIONS and VIDEO_EXTENSIONS in src/engine/mediaTypes.ts (plus
+    // "pptx" for import). src/engine/__tests__/mediaTypes.test.ts reads this
+    // list and fails if they drift apart.
     let allowed = matches!(
         ext.as_deref(),
         Some("png" | "jpg" | "jpeg" | "gif" | "svg" | "webp" | "bmp" | "avif" | "tif" | "tiff" | "ico"
@@ -281,6 +270,43 @@ mod tests {
         dir
     }
 
+    // sanitise_stem
+
+    #[test]
+    fn sanitise_stem_leaves_plain_names_alone() {
+        assert_eq!(sanitise_stem("screenshot-2026_11.final"), "screenshot-2026_11.final");
+        assert_eq!(sanitise_stem(""), "");
+    }
+
+    #[test]
+    fn sanitise_stem_replaces_each_whitespace_char() {
+        assert_eq!(sanitise_stem("my shot"), "my_shot");
+        // No collapsing: every whitespace char becomes its own underscore.
+        assert_eq!(sanitise_stem("a  b"), "a__b");
+        assert_eq!(sanitise_stem(" lead trail "), "_lead_trail_");
+        assert_eq!(sanitise_stem("tab\there\nnl\rcr"), "tab_here_nl_cr");
+        // Unicode whitespace counts too (no-break space, em space).
+        assert_eq!(sanitise_stem("a\u{a0}b\u{2003}c"), "a_b_c");
+    }
+
+    #[test]
+    fn sanitise_stem_replaces_markdown_link_breakers() {
+        assert_eq!(sanitise_stem("shot (1)"), "shot__1_");
+        assert_eq!(sanitise_stem("[draft]"), "_draft_");
+        assert_eq!(sanitise_stem("it's \"quoted\""), "it_s__quoted_");
+    }
+
+    #[test]
+    fn sanitise_stem_keeps_other_punctuation() {
+        // Characterisation: only whitespace and ( ) [ ] " ' are replaced.
+        assert_eq!(sanitise_stem("a#b%c<d>e`f{g}h\\i!j"), "a#b%c<d>e`f{g}h\\i!j");
+    }
+
+    #[test]
+    fn sanitise_stem_keeps_non_ascii_letters() {
+        assert_eq!(sanitise_stem("\u{e9}t\u{e9} photo \u{65e5}\u{672c}"), "\u{e9}t\u{e9}_photo_\u{65e5}\u{672c}");
+    }
+
     #[test]
     fn write_bytes_to_assets_reuses_name_for_identical_content() {
         let dir = temp_scratch_dir("dedup-same");
@@ -299,6 +325,65 @@ mod tests {
         let name2 = write_bytes_to_assets(b"second version", "clip", "mp4", &dir).unwrap();
         assert_eq!(name1, "clip.mp4");
         assert_eq!(name2, "clip-1.mp4");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Writes `bytes` to `{src_dir}/{file_name}` and returns that path as a String.
+    fn write_source_image(src_dir: &std::path::Path, file_name: &str, bytes: &[u8]) -> String {
+        let path = src_dir.join(file_name);
+        std::fs::write(&path, bytes).unwrap();
+        path.to_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn copy_image_to_assets_reuses_name_for_identical_content() {
+        let src_dir = temp_scratch_dir("img-same-src");
+        let dest_dir = temp_scratch_dir("img-same-dest");
+        let src = write_source_image(&src_dir, "shot.png", b"pngdata");
+        let dest = dest_dir.to_str().unwrap().to_string();
+
+        let name1 = copy_image_to_assets(src.clone(), dest.clone()).unwrap();
+        let name2 = copy_image_to_assets(src, dest).unwrap();
+
+        assert_eq!(name1, "shot.png");
+        assert_eq!(name2, "shot.png");
+        assert!(!dest_dir.join("assets/shot-1.png").exists());
+        assert_eq!(std::fs::read(dest_dir.join("assets/shot.png")).unwrap(), b"pngdata");
+        let _ = std::fs::remove_dir_all(&src_dir);
+        let _ = std::fs::remove_dir_all(&dest_dir);
+    }
+
+    #[test]
+    fn copy_image_to_assets_suffixes_on_real_collision() {
+        let src_a = temp_scratch_dir("img-diff-src-a");
+        let src_b = temp_scratch_dir("img-diff-src-b");
+        let dest_dir = temp_scratch_dir("img-diff-dest");
+        let first = write_source_image(&src_a, "my shot.png", b"first version");
+        let second = write_source_image(&src_b, "my shot.png", b"second version");
+        let dest = dest_dir.to_str().unwrap().to_string();
+
+        let name1 = copy_image_to_assets(first, dest.clone()).unwrap();
+        let name2 = copy_image_to_assets(second, dest).unwrap();
+
+        // Whitespace in the stem is sanitised; suffix format is `{stem}-{n}.{ext}`.
+        assert_eq!(name1, "my_shot.png");
+        assert_eq!(name2, "my_shot-1.png");
+        assert_eq!(std::fs::read(dest_dir.join("assets/my_shot.png")).unwrap(), b"first version");
+        assert_eq!(std::fs::read(dest_dir.join("assets/my_shot-1.png")).unwrap(), b"second version");
+        let _ = std::fs::remove_dir_all(&src_a);
+        let _ = std::fs::remove_dir_all(&src_b);
+        let _ = std::fs::remove_dir_all(&dest_dir);
+    }
+
+    #[test]
+    fn write_bytes_to_assets_skips_taken_suffixes() {
+        let dir = temp_scratch_dir("dedup-chain");
+        assert_eq!(write_bytes_to_assets(b"a", "clip", "mp4", &dir).unwrap(), "clip.mp4");
+        assert_eq!(write_bytes_to_assets(b"b", "clip", "mp4", &dir).unwrap(), "clip-1.mp4");
+        assert_eq!(write_bytes_to_assets(b"c", "clip", "mp4", &dir).unwrap(), "clip-2.mp4");
+        // Identical to the -1 copy: reuses that name rather than claiming -3.
+        assert_eq!(write_bytes_to_assets(b"b", "clip", "mp4", &dir).unwrap(), "clip-1.mp4");
+        assert!(!dir.join("clip-3.mp4").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -363,6 +448,32 @@ mod tests {
 
         assert!(result.is_ok(), "plain relative asset_ref should still work: {result:?}");
         assert_eq!(std::fs::read(dest_dir.join("assets/pic.png")).unwrap(), b"pngdata");
+        let _ = std::fs::remove_dir_all(&src_dir);
+        let _ = std::fs::remove_dir_all(&dest_dir);
+    }
+
+    #[test]
+    fn copy_file_with_assets_leaves_no_temp_file_behind() {
+        let (src_dir, dest_dir, src_md) = setup_copy_scenario("atomic");
+        let dest_md = dest_dir.join("copy.md");
+        std::fs::write(&dest_md, "old content").unwrap();
+
+        let result = copy_file_with_assets(
+            src_md.to_str().unwrap().to_string(),
+            "# new content".to_string(),
+            dest_md.to_str().unwrap().to_string(),
+            vec![],
+        );
+
+        assert!(result.is_ok(), "copy should succeed: {result:?}");
+        assert_eq!(std::fs::read_to_string(&dest_md).unwrap(), "# new content");
+        let leftovers: Vec<_> = std::fs::read_dir(&dest_dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.ends_with(".kova-tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "temp files left behind: {leftovers:?}");
         let _ = std::fs::remove_dir_all(&src_dir);
         let _ = std::fs::remove_dir_all(&dest_dir);
     }

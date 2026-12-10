@@ -1,10 +1,12 @@
-import { invoke } from '@tauri-apps/api/core';
+import { enginePorts, type AssetLoader } from '../ports';
 import type { AspectRatio, Slide } from '../types';
 import { getSlideStepValues } from '../layout/steps';
 import { mermaidSvgCache } from './mermaidSvgCache';
 import { imageMime } from './imageMime';
+import { isAssetUrl, assetUrlToPath } from '../assetUrl';
 import { videoMime } from './videoMime';
 import { type PdfExportOpts, planPage, SLIDE_PX_W } from './pdfLayout';
+import { escapeHtml } from '../html';
 
 export type { PdfExportOpts };
 
@@ -20,15 +22,17 @@ export async function exportPdfNative(
   const plan = planPage(aspectRatio, opts);
   const perPage = opts.perPage ?? 1;
   const pageCount = perPage > 1 ? Math.ceil(slideElements.length / perPage) : slideElements.length;
-  await invoke('export_pdf_native', {
+  await enginePorts().pdf.exportPdfNative({
     htmlContent: html,
     outputPath: savePath,
-    widthMm: plan.pageWmm,
-    heightMm: plan.pageHmm,
-    // Per-page capture rects for the macOS path (one createPDF per page, then merge).
-    pageCount,
-    pageWidthPx: plan.pageWpx,
-    pageHeightPx: plan.pageHpx,
+    page: {
+      widthMm: plan.pageWmm,
+      heightMm: plan.pageHmm,
+      // Per-page capture rects for the macOS path (one createPDF per page, then merge).
+      pageCount,
+      pageWidthPx: plan.pageWpx,
+      pageHeightPx: plan.pageHpx,
+    },
   });
 }
 
@@ -59,7 +63,7 @@ export async function buildPrintDocument(
   // 2. Extract all document CSS with font URLs resolved to data URIs.
   const css = await extractAllCss();
 
-  // Each slide is a 960×native box scaled into a frame sized to the slide's own
+  // Each slide is a SLIDE_W×native box scaled into a frame sized to the slide's own
   // proportions (so the N-up border hugs the slide), centred in its slot.
   const slot = (el: HTMLElement) =>
     `<div class="kova-slot"><div class="kova-frame"><div class="kova-scale">${el.outerHTML}</div></div></div>`;
@@ -498,12 +502,12 @@ async function resolveImages(el: HTMLElement): Promise<void> {
     const src = img.getAttribute('src') ?? '';
     let dataUrl: string | null = null;
     try {
-      if (src.startsWith('asset://')) {
-        const path = decodeURIComponent(src.replace(/^asset:\/\/[^/]*/, ''));
-        const b64  = await invoke<string>('read_file_b64', { path });
+      if (isAssetUrl(src)) {
+        const path = assetUrlToPath(src);
+        const b64  = await enginePorts().assets.readFileB64(path);
         dataUrl = `data:${imageMime(path)};base64,${b64}`;
       } else if (src.startsWith('https://') || src.startsWith('http://')) {
-        const [b64, mime] = await invoke<[string, string]>('fetch_url_b64', { url: src });
+        const [b64, mime] = await enginePorts().assets.fetchUrlB64(src);
         dataUrl = `data:${mime};base64,${b64}`;
       } else if (src.startsWith('tauri://') || src.startsWith('/')) {
         const fetchUrl = src.startsWith('/') ? `tauri://localhost${src}` : src;
@@ -541,12 +545,12 @@ async function resolveVideos(el: HTMLElement): Promise<void> {
     const src = vid.getAttribute('src') ?? '';
     let dataUrl: string | null = null;
     try {
-      if (src.startsWith('asset://')) {
-        const path = decodeURIComponent(src.replace(/^asset:\/\/[^/]*/, ''));
-        const b64  = await invoke<string>('read_file_b64', { path });
+      if (isAssetUrl(src)) {
+        const path = assetUrlToPath(src);
+        const b64  = await enginePorts().assets.readFileB64(path);
         dataUrl = `data:${videoMime(path)};base64,${b64}`;
       } else if (src.startsWith('https://') || src.startsWith('http://')) {
-        const [b64, mime] = await invoke<[string, string]>('fetch_url_b64', { url: src });
+        const [b64, mime] = await enginePorts().assets.fetchUrlB64(src);
         dataUrl = `data:${mime};base64,${b64}`;
       } else if (src.startsWith('tauri://') || src.startsWith('/')) {
         const fetchUrl = src.startsWith('/') ? `tauri://localhost${src}` : src;
@@ -590,9 +594,12 @@ async function extractAllCss(): Promise<string> {
 // match both rather than sniffing one scheme. We fetch the app's own fonts via
 // the browser (no IPC) and embed them as data: URIs so the self-contained HTML
 // works when loaded from a temp file:// path.
-const ASSET_URL_RE = /^(?:asset:\/\/[^/]*|https?:\/\/asset\.localhost)(?=\/)/;
 
-export async function resolveFontUrls(css: string, origin: string = window.location.origin): Promise<string> {
+export async function resolveFontUrls(
+  css: string,
+  origin: string = window.location.origin,
+  assets: AssetLoader = enginePorts().assets,
+): Promise<string> {
   const FONT_URL_RE = /url\((['"]?)([^'")\s]+\.(?:woff2?|ttf|otf|eot))\1\)/gi;
 
   // Collect unique font URLs first.
@@ -604,10 +611,9 @@ export async function resolveFontUrls(css: string, origin: string = window.locat
   await Promise.all(Array.from(urls).map(async (url) => {
     try {
       let dataUrl: string;
-      if (ASSET_URL_RE.test(url)) {
-        // Drop the slash left in front of a Windows drive letter (/C:\...).
-        const path = decodeURIComponent(url.replace(ASSET_URL_RE, '')).replace(/^\/(?=[A-Za-z]:)/, '');
-        const b64  = await invoke<string>('read_file_b64', { path });
+      if (isAssetUrl(url)) {
+        const path = assetUrlToPath(url);
+        const b64  = await assets.readFileB64(path);
         dataUrl = `data:${extToFontMime(path)};base64,${b64}`;
       } else if (url.startsWith('/') || url.startsWith(`${origin}/`)) {
         const res = await fetch(url.startsWith('/') ? `${origin}${url}` : url);
@@ -628,10 +634,6 @@ export async function resolveFontUrls(css: string, origin: string = window.locat
 }
 
 // ── Utilities ────────────────────────────────────────────────────────────────
-
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'));
-}
 
 function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {

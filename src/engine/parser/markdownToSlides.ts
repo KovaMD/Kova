@@ -5,11 +5,12 @@ import remarkMath from 'remark-math';
 import katex from 'katex';
 import { parseColorValue } from './colorValue';
 import { toString } from 'mdast-util-to-string';
-import type { Root, Node, Paragraph, List, ListItem as MdastListItem, Code, Blockquote, Table, Heading } from 'mdast';
+import type { Root, Node, Paragraph, PhrasingContent, List, ListItem as MdastListItem, Code, Blockquote, Table, Heading } from 'mdast';
 
 import type { Slide, SlideElement, ListItem, LayoutType, Frontmatter, ParsedDocument } from '../types';
 import { detectLayout } from '../layout/autoLayout';
 import { parseProgressDirective, progressBarInnerHtml } from '../progressBar';
+import { escapeHtml } from '../html';
 import { extractFrontmatter } from './frontmatter';
 import { extractSpeakerNotes } from './speakerNotes';
 import { extractBgImage } from './bgImage';
@@ -197,7 +198,9 @@ function parseSlide(raw: string, index: number, constants: Map<string, Value>): 
   const { content, notes } = extractSpeakerNotes(cleanContent);
 
   const tree = processor.parse(content) as Root;
-  let { title, titleLevel, subheadings, elements } = convertRoot(tree, placeholders, sheets, content, constants);
+  const converted = convertRoot(tree, placeholders, sheets, content, constants);
+  const { title, titleLevel, subheadings } = converted;
+  let { elements } = converted;
 
   let layout = layoutOverride ?? detectLayout(elements, titleLevel, !!title);
   let backgroundImage: Slide['backgroundImage'];
@@ -729,11 +732,11 @@ function capitalize(s: string): string {
 function extractCallout(bq: Blockquote): { calloutType: string; title: string; children: Node[] } | null {
   const first = bq.children[0];
   if (!first || first.type !== 'paragraph') return null;
-  const kids = [...(first as Paragraph).children] as any[];
+  const kids: PhrasingContent[] = [...(first as Paragraph).children];
   const firstKid = kids[0];
   if (!firstKid || firstKid.type !== 'text') return null;
 
-  const value = firstKid.value as string;
+  const value = firstKid.value;
   const nl = value.indexOf('\n');
   const firstLine = nl < 0 ? value : value.slice(0, nl);
   const m = firstLine.match(CALLOUT_RE);
@@ -762,7 +765,7 @@ function blockquoteInnerHtml(bq: Blockquote): string {
   return bq.children.map((child) => {
     if (child.type === 'paragraph') return `<p>${inlineToHtml((child as Paragraph).children)}</p>`;
     if (child.type === 'list') return listToHtml(child as List);
-    return `<p>${escHtml(toString(child))}</p>`;
+    return `<p>${escapeHtml(toString(child))}</p>`;
   }).join('');
 }
 
@@ -770,15 +773,15 @@ function blockquoteInnerHtml(bq: Blockquote): string {
 // off the last text node, keeping the body's inline nodes intact for formatting.
 function extractAttribution(bq: Blockquote): { children: Node[]; attribution: string } | null {
   if (bq.children.length !== 1 || bq.children[0].type !== 'paragraph') return null;
-  const kids = [...(bq.children[0] as Paragraph).children] as any[];
+  const kids: PhrasingContent[] = [...(bq.children[0] as Paragraph).children];
   const last = kids[kids.length - 1];
   if (!last || last.type !== 'text') return null;
   const nl = (last.value as string).lastIndexOf('\n');
   if (nl < 0) return null;
   const tail = (last.value as string).slice(nl + 1);
-  if (!/^\s*[—–\-]/.test(tail)) return null;
+  if (!/^\s*[—–-]/.test(tail)) return null;
   const children = [...kids.slice(0, -1), { ...last, value: (last.value as string).slice(0, nl) }] as Node[];
-  return { children, attribution: tail.replace(/^\s*[—–\-]\s*/, '') };
+  return { children, attribution: tail.replace(/^\s*[—–-]\s*/, '') };
 }
 
 function listToHtml(l: List): string {
@@ -826,24 +829,24 @@ function isAutolink(node: { url: string; children: unknown[] }): boolean {
 }
 
 function inlineToHtml(children: Node[]): string {
-  return (children as any[]).map((node) => {
+  return (children as PhrasingContent[]).map((node) => {
     switch (node.type) {
-      case 'text':        return substituteIconShortcodes(escHtml(node.value as string)).replace(/\n/g, '<br>');
+      case 'text':        return substituteIconShortcodes(escapeHtml(node.value as string)).replace(/\n/g, '<br>');
       case 'strong':      return `<strong>${inlineToHtml(node.children)}</strong>`;
       case 'emphasis':    return `<em>${inlineToHtml(node.children)}</em>`;
       case 'delete':      return `<del>${inlineToHtml(node.children)}</del>`;
-      case 'inlineCode':  return `<code>${escHtml(node.value as string)}</code>`;
+      case 'inlineCode':  return `<code>${escapeHtml(node.value as string)}</code>`;
       case 'link': {
         const cls = isAutolink(node) ? 'sl-link--auto' : 'sl-link';
         return `<a href="${escLinkUrl(node.url as string)}" class="${cls}">${inlineToHtml(node.children)}</a>`;
       }
-      case 'image':       return `<img src="${escUrl(node.url as string)}" alt="${escHtml(node.alt ?? '')}" />`;
+      case 'image':       return `<img src="${escUrl(node.url as string)}" alt="${escapeHtml(node.alt ?? '')}" />`;
       case 'break':       return '<br>';
       case 'inlineMath': {
         try {
           return katex.renderToString(node.value as string, { displayMode: false, throwOnError: false });
         } catch {
-          return `<code>${escHtml(node.value as string)}</code>`;
+          return `<code>${escapeHtml(node.value as string)}</code>`;
         }
       }
       // Raw HTML inlines from the editor (e.g. Mod-U → <u>…</u>). remark emits
@@ -853,7 +856,7 @@ function inlineToHtml(children: Node[]): string {
         if (v === '<u>' || v === '</u>') return String(node.value).trim();
         return '';
       }
-      default:            return node.children ? inlineToHtml(node.children) : '';
+      default:            return 'children' in node && node.children ? inlineToHtml(node.children) : '';
     }
   }).join('');
 }
@@ -861,17 +864,9 @@ function inlineToHtml(children: Node[]): string {
 function tableCellHtml(raw: string, children: Node[]): string {
   const progress = parseProgressDirective(raw);
   if (!progress || !('value' in progress)) {
-    return children.length ? inlineToHtml(children) : escHtml(raw);
+    return children.length ? inlineToHtml(children) : escapeHtml(raw);
   }
   return `<div class="sl-progress sl-progress--table">${progressBarInnerHtml(progress.label, progress.value)}</div>`;
-}
-
-// Escapes '"' too, not just <>&: this is also used to build attribute values
-// (e.g. an inline image's alt="…", always double-quoted in this file), where
-// an unescaped '"' would let crafted markdown break out of the attribute and
-// inject arbitrary HTML/attributes.
-function escHtml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 // `:name:` icon shortcodes (issue #263) — inline, so this runs on every text
@@ -891,7 +886,7 @@ function substituteIconShortcodes(s: string): string {
 // all. Only asterisks are parsed here, not underscores — citations commonly
 // contain DOIs/URLs like 10.1000/journal_name where `_` is literal.
 function referenceInlineToHtml(raw: string): string {
-  let html = escHtml(raw);
+  let html = escapeHtml(raw);
   html = html.replace(/`([^`]+)`/g, (_m, code) => `<code>${code}</code>`);
   html = html.replace(/\*\*([^*]+)\*\*/g, (_m, b) => `<strong>${b}</strong>`);
   html = html.replace(/\*([^*]+)\*/g, (_m, i) => `<em>${i}</em>`);

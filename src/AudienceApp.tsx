@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { invoke, convertFileSrc } from '@tauri-apps/api/core';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { emit, emitTo, listen } from '@tauri-apps/api/event';
+import { bestEffort } from './platform/bestEffort';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { SlideRenderer } from './components/preview/SlideRenderer';
+import { DEFAULT_DECK, DeckProvider, type DeckContextValue } from './components/preview/DeckContext';
 import { SLIDE_W, ScaledSlideBox, LaserDot } from './components/presentation/presentationShared';
 import type { Slide, AspectRatio } from './engine/types';
 import type { Theme } from './engine/theme';
-import { registerBundledFonts, registerCachedFont } from './engine/bundledFonts';
+import { registerBundledFonts } from './engine/bundledFonts';
+import { useRemoteFonts } from './hooks/useRemoteFonts';
 import { I18nProvider, useT } from './i18n';
 import { loadSettings } from './store/settings';
 import './styles/global.css';
@@ -82,7 +84,6 @@ function AudienceAppInner({ showProgressBar }: { showProgressBar: boolean }) {
 
     setup();
     return () => { unlistenInit?.(); unlistenNav?.(); unlistenExit?.(); unlistenLaser?.(); unlistenBlank?.(); };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Register the active theme's bundled/remote fonts in *this* window's document.
@@ -96,27 +97,14 @@ function AudienceAppInner({ showProgressBar }: { showProgressBar: boolean }) {
     }
   }, [initData?.theme.bundledFonts]);
 
-  useEffect(() => {
-    const fonts = initData?.theme.remoteFonts;
-    if (!fonts?.length) return;
-    for (const font of fonts) {
-      invoke<string>('download_and_cache_font', { url: font.url, sha256: font.sha256 })
-        .then((cachedPath) => {
-          registerCachedFont(font.family, cachedPath, font.weight, font.style, font.sha256, convertFileSrc);
-        })
-        .catch((err) => {
-          console.warn(`[kova] remote font "${font.family}" failed: ${err}`);
-        });
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initData?.theme.remoteFonts]);
+  useRemoteFonts(initData?.theme.remoteFonts);
 
   // Table-of-contents click on the audience-facing screen — resolve the real
   // slide index to a visible-slide index (mirrors PresentationOverlay's own
   // handleNavigateTo) and forward it to the main window, which owns navigation.
   const handleNavigateTo = useCallback((slideIndex: number) => {
     const visibleIdx = slidesRef.current.findIndex((s) => s.index === slideIndex);
-    if (visibleIdx >= 0) emitTo('main', 'audience:navigate', { index: visibleIdx, step: 0 }).catch(() => {});
+    if (visibleIdx >= 0) bestEffort(emitTo('main', 'audience:navigate', { index: visibleIdx, step: 0 }), 'emit audience:navigate');
   }, []);
 
   // Forward keyboard events to the main presenter window so navigation works
@@ -124,7 +112,7 @@ function AudienceAppInner({ showProgressBar }: { showProgressBar: boolean }) {
   useEffect(() => {
     if (!initData) return;
     const handler = (e: KeyboardEvent) => {
-      emitTo('main', 'audience:key', { key: e.key }).catch(() => {});
+      bestEffort(emitTo('main', 'audience:key', { key: e.key }), 'emit audience:key');
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
@@ -135,7 +123,7 @@ function AudienceAppInner({ showProgressBar }: { showProgressBar: boolean }) {
   useEffect(() => {
     if (!initData) return;
     const handler = (e: WheelEvent) => {
-      emitTo('main', 'audience:wheel', { deltaY: e.deltaY }).catch(() => {});
+      bestEffort(emitTo('main', 'audience:wheel', { deltaY: e.deltaY }), 'emit audience:wheel');
     };
     window.addEventListener('wheel', handler, { passive: true });
     return () => window.removeEventListener('wheel', handler);
@@ -151,6 +139,16 @@ function AudienceAppInner({ showProgressBar }: { showProgressBar: boolean }) {
     return () => obs.disconnect();
   }, [initData]);
 
+  // Deck render inputs from the init payload, for DeckContext. Built before
+  // the early return below so the hook order never changes.
+  const deck = useMemo<DeckContextValue>(() => initData ? {
+    theme: initData.theme,
+    docTitle: initData.docTitle ?? '',
+    docAuthor: initData.docAuthor ?? '',
+    docDate: initData.docDate ?? '',
+    aspectRatio: initData.aspectRatio,
+  } : DEFAULT_DECK, [initData]);
+
   if (!initData) {
     return (
       <div style={{
@@ -163,11 +161,12 @@ function AudienceAppInner({ showProgressBar }: { showProgressBar: boolean }) {
   }
 
   const slide  = slidesRef.current[currentIndex];
-  const { theme, aspectRatio, docTitle, docAuthor, docDate } = initData;
+  const { theme, aspectRatio } = deck;
   const total  = slidesRef.current.length;
   const slideH = Math.round(SLIDE_W * aspectRatio.h / aspectRatio.w);
 
   return (
+    <DeckProvider value={deck}>
     <div style={{
       position: 'fixed', inset: 0, background: '#000',
       display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -211,12 +210,8 @@ function AudienceAppInner({ showProgressBar }: { showProgressBar: boolean }) {
               <ScaledSlideBox scale={scale} slideH={slideH}>
                 <SlideRenderer
                   slide={slide}
-                  theme={theme}
                   slideNumber={currentIndex + 1}
                   totalSlides={total}
-                  docTitle={docTitle}
-                  docAuthor={docAuthor}
-                  docDate={docDate}
                   hideOverflowBadge
                   onNavigateTo={handleNavigateTo}
                   revealStepIndex={currentStep}
@@ -240,5 +235,6 @@ function AudienceAppInner({ showProgressBar }: { showProgressBar: boolean }) {
         </div>
       </div>
     </div>
+    </DeckProvider>
   );
 }

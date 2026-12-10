@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import type { Theme, ThemeOverridePatch, ThemeOverrides } from '../../engine/theme';
 import { defaultChartPalette } from '../../engine/theme';
 import type { Frontmatter } from '../../engine/types';
+import { segments } from '../../engine/paths';
 import { ThemePicker } from '../inspector/ThemePicker';
 import { ColorControls } from '../inspector/ColorControls';
 import { FontControls } from '../inspector/FontControls';
@@ -67,7 +68,8 @@ export function InspectorPanel({
   const toggle = (s: Section) =>
     setOpen((prev) => {
       const next = new Set(prev);
-      next.has(s) ? next.delete(s) : next.add(s);
+      if (next.has(s)) next.delete(s);
+      else next.add(s);
       return next;
     });
 
@@ -292,6 +294,6 @@ function Divider() {
 }
 
 function shortPath(p: string): string {
-  const parts = p.replace(/\\/g, '/').split('/');
+  const parts = segments(p);
   return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : p;
 }

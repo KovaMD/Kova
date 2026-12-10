@@ -1,10 +1,11 @@
 import { toJpeg } from 'html-to-image';
-import { invoke } from '@tauri-apps/api/core';
+import { enginePorts } from '../ports';
 import { mermaidSvgCache } from './mermaidSvgCache';
 import { svgToPngDataUrl } from './svgToPng';
 import { queuedMermaidRender } from './mermaidRenderQueue';
 import { buildMermaidRenderSource } from './mermaidSource';
 import { imageMime } from './imageMime';
+import { isAssetUrl, assetUrlToPath } from '../assetUrl';
 import { buildExportMermaidInit } from './mermaidExportTheme';
 import type { AspectRatio } from '../types';
 import type { Theme } from '../theme';
@@ -33,13 +34,13 @@ async function preResolveExternalImages(el: HTMLElement): Promise<void> {
     const src = img.src;
     let dataUrl: string | null = null;
     try {
-      if (src.startsWith('asset://')) {
-        const path = decodeURIComponent(src.replace(/^asset:\/\/[^/]*/, ''));
+      if (isAssetUrl(src)) {
+        const path = assetUrlToPath(src);
         const ext  = path.split('.').pop()?.toLowerCase() ?? 'png';
-        const b64  = await invoke<string>('read_file_b64', { path });
+        const b64  = await enginePorts().assets.readFileB64(path);
         dataUrl = `data:${imageMime(ext)};base64,${b64}`;
       } else if (src.startsWith('http://') || src.startsWith('https://')) {
-        const [b64, mime] = await invoke<[string, string]>('fetch_url_b64', { url: src });
+        const [b64, mime] = await enginePorts().assets.fetchUrlB64(src);
         dataUrl = `data:${mime};base64,${b64}`;
       }
     } catch { /* leave original src */ }

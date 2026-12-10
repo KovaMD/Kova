@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { basicSetup } from 'codemirror';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
+import { CompletionContext, type Completion, type CompletionResult } from '@codemirror/autocomplete';
 import { markdown } from '@codemirror/lang-markdown';
 import { ensureSyntaxTree } from '@codemirror/language';
 import { calloutSource, directiveSource, iconSource, kovaCompletions } from '../completions';
@@ -160,7 +160,7 @@ describe('callout completions', () => {
     expect(r.to).toBe(5);
 
     const tip = r.options.find((o) => o.label === '[!tip]')!;
-    (tip.apply as (view: EditorView, completion: any, from: number, to: number) => void)(view, tip, r.from, r.to!);
+    (tip.apply as (view: EditorView, completion: Completion, from: number, to: number) => void)(view, tip, r.from, r.to!);
     expect(view.state.doc.toString()).toBe('> [!tip] ');
     view.destroy();
   });

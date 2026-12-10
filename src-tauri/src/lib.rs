@@ -2,6 +2,8 @@ mod cli;
 mod commands;
 mod file_io;
 mod net_guard;
+mod wake_lock;
+mod util;
 mod watcher;
 
 use commands::{AppState, WatchState};
@@ -98,11 +100,8 @@ pub fn run() {
             commands::read_file_b64,
             commands::write_asset_bytes,
             commands::copy_image_to_assets,
-            commands::scan_asset_refs,
             commands::copy_file_with_assets,
-            commands::show_in_file_manager,
             commands::setup_audience_window,
-            commands::debug_monitors,
             commands::can_self_update,
             commands::restart_app,
             commands::save_theme,
