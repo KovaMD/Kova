@@ -18,7 +18,9 @@ export function InfoBanner({ message, actions = [], onDismiss }: Props) {
       padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 12,
       fontSize: 12, color: 'var(--text-secondary)', maxWidth: 560, minWidth: 320,
     }}>
-      <span style={{ flex: 1 }}>{message}</span>
+      {/* pre-line keeps the line breaks of multi-line messages (export
+          warning lists); long ones scroll rather than fill the window. */}
+      <span style={{ flex: 1, whiteSpace: 'pre-line', maxHeight: '40vh', overflowY: 'auto' }}>{message}</span>
       {actions.map((a) => (
         <button
           key={a.label}

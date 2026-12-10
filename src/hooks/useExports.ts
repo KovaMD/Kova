@@ -1,4 +1,4 @@
-import { useCallback, type RefObject } from 'react';
+import { useCallback, useState, type RefObject } from 'react';
 import { save } from '@tauri-apps/plugin-dialog';
 import * as ipc from '../platform/ipc';
 import { exportToPptx } from '../engine/export/pptx';
@@ -41,12 +41,19 @@ export interface UseExportsResult {
   copyWithAssets: () => Promise<void>;
   /**
    * Native print first, raster fallback on failure. Reports what happened
-   * rather than alerting, so the CLI cold-export path can reuse it. Rejects
+   * rather than setting exportNotice, so the CLI cold-export path can reuse it. Rejects
    * only on total failure (both native and the raster fallback failed).
    */
   runPdfExportCapture: (visSlides: Slide[], savePath: string, opts: PdfExportOpts) => Promise<PdfExportOutcome>;
   /** Assembles the self-contained interactive deck; shared with the CLI. */
   runHtmlExportCapture: (visSlides: Slide[]) => Promise<string>;
+  /**
+   * Result of the last export or print that needs the user's attention
+   * (failure, fallback, warnings), shown as a dismissable banner; null when
+   * there is nothing to report. Each new export clears it.
+   */
+  exportNotice: string | null;
+  dismissExportNotice: () => void;
 }
 
 /**
@@ -65,9 +72,12 @@ export function useExports({
   offscreen,
 }: UseExportsOptions): UseExportsResult {
   const { capturing, runCapture } = offscreen;
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const dismissExportNotice = useCallback(() => setExportNotice(null), []);
 
   const exportPptx = useCallback(async () => {
     if (visibleSlides.length === 0) return;
+    setExportNotice(null);
     try {
       const { base64, warnings } = await exportToPptx(visibleSlides, frontmatter, activeTheme, locale);
       const defaultPath = filePath
@@ -81,11 +91,11 @@ export function useExports({
       const savePath = target.toLowerCase().endsWith('.pptx') ? target : `${target}.pptx`;
       await ipc.writeFileBytes(savePath, base64);
       if (warnings.length > 0) {
-        window.alert(t('app.exportCompleteWithWarnings', { count: warnings.length, warnings: warnings.join('\n') }));
+        setExportNotice(t('app.exportCompleteWithWarnings', { count: warnings.length, warnings: warnings.join('\n') }));
       }
     } catch (err) {
       console.error('Export failed:', err);
-      window.alert(t('app.pptxExportFailed', { error: String(err) }));
+      setExportNotice(t('app.pptxExportFailed', { error: String(err) }));
     }
   }, [visibleSlides, frontmatter, activeTheme, filePath, locale, t]);
 
@@ -128,12 +138,13 @@ export function useExports({
     });
     if (!target) return;
     const savePath = target.toLowerCase().endsWith('.pdf') ? target : `${target}.pdf`;
+    setExportNotice(null);
 
     try {
       const outcome = await runPdfExportCapture([...visibleSlides], savePath, opts);
       if (outcome.usedFallback) {
         console.error('Native PDF failed, falling back to raster:', outcome.fallbackReason);
-        window.alert(
+        setExportNotice(
           t('app.pdfExportFallback') +
           `\n\n${t('app.pdfExportFallbackReason', { error: outcome.fallbackReason ?? '' })}` +
           (outcome.warnings.length ? `\n\n${outcome.warnings.join('\n')}` : ''),
@@ -141,7 +152,7 @@ export function useExports({
       }
     } catch (err) {
       console.error('PDF export failed:', err);
-      window.alert(t('app.pdfExportFailed', { error: String(err) }));
+      setExportNotice(t('app.pdfExportFailed', { error: String(err) }));
     }
   }, [visibleSlides, filePath, runPdfExportCapture, t, capturing]);
 
@@ -157,23 +168,25 @@ export function useExports({
     });
     if (!target) return;
     const savePath = target.toLowerCase().endsWith('.html') ? target : `${target}.html`;
+    setExportNotice(null);
     try {
       const html = await runHtmlExportCapture([...visibleSlides]);
       await ipc.writeFile(savePath, html);
     } catch (err) {
       console.error('HTML export failed:', err);
-      window.alert(t('app.htmlExportFailed', { error: String(err) }));
+      setExportNotice(t('app.htmlExportFailed', { error: String(err) }));
     }
   }, [visibleSlides, filePath, runHtmlExportCapture, t, capturing]);
 
   const print = useCallback(async () => {
     if (visibleSlides.length === 0) return;
     if (capturing !== null) return;
+    setExportNotice(null);
     try {
       await runCapture([...visibleSlides], async (elements) => {
         const { warnings } = await printPresentation(elements, activeTheme, aspectRatio);
         if (warnings.length > 0) {
-          window.alert(t('app.printCompleteWithWarnings', { count: warnings.length, warnings: warnings.join('\n') }));
+          setExportNotice(t('app.printCompleteWithWarnings', { count: warnings.length, warnings: warnings.join('\n') }));
         }
       }, 'print');
     } catch (err) {
@@ -222,5 +235,7 @@ export function useExports({
     copyWithAssets,
     runPdfExportCapture,
     runHtmlExportCapture,
+    exportNotice,
+    dismissExportNotice,
   };
 }

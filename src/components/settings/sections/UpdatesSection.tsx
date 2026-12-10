@@ -167,6 +167,9 @@ export function UpdatesSection({ settings, set, inView, availableUpdate, isDirty
                 <button
                   type="button"
                   onClick={() => {
+                    // Blocking on purpose: restarting would lose unsaved work. Not
+                    // yet moved to an in-app modal (follow-up to P6-04).
+                    // eslint-disable-next-line no-alert
                     if (isDirty && !window.confirm(t('settings.restartConfirm'))) return;
                     restartApp();
                   }}
