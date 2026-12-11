@@ -3,6 +3,7 @@ import { useT } from '../../i18n';
 import { formatCombo, isMac } from '../../engine/keybindings';
 import { FocusModeIcon, InspectorIcon, SettingsIcon } from '../icons';
 import { basename } from '../../engine/paths';
+import { isImeComposing } from '../../platform/ime';
 
 export interface ToolbarProps {
   /** In-window File/Edit menus (omitted on macOS, which uses the native menu bar). */
@@ -47,7 +48,7 @@ export function Toolbar(p: ToolbarProps) {
           onChange={(e) => p.onRenameChange(e.target.value)}
           onBlur={p.onRenameCommit}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') { e.preventDefault(); p.onRenameCommit(); }
+            if (isImeComposing(e)) return; if (e.key === 'Enter') { e.preventDefault(); p.onRenameCommit(); }
             if (e.key === 'Escape') { e.preventDefault(); p.onRenameCancel(); }
           }}
         />

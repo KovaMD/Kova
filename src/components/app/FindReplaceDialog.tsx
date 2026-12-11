@@ -1,5 +1,6 @@
 import { useT } from '../../i18n';
 import type { FindReplaceState } from '../../hooks/useFindReplace';
+import { isImeComposing } from '../../platform/ime';
 
 export interface FindReplaceDialogProps {
   findReplace: FindReplaceState;
@@ -35,7 +36,7 @@ export function FindReplaceDialog({ findReplace }: FindReplaceDialogProps) {
         onMouseDown={(e) => e.stopPropagation()}
         tabIndex={-1}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') {
+          if (e.key === 'Escape' && !isImeComposing(e)) {
             e.preventDefault();
             close();
           }
@@ -105,6 +106,7 @@ export function FindReplaceDialog({ findReplace }: FindReplaceDialogProps) {
               : t('editor.findPlaceholderText')}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
+              if (isImeComposing(e)) return;
               if (e.key === 'Escape') { e.preventDefault(); close(); }
               if (e.key === 'Enter') { e.preventDefault(); runFind(e.shiftKey ? -1 : 1); }
             }}
@@ -142,6 +144,7 @@ export function FindReplaceDialog({ findReplace }: FindReplaceDialogProps) {
               placeholder={t('editor.findReplacePlaceholder')}
               onChange={(e) => setReplaceQuery(e.target.value)}
               onKeyDown={(e) => {
+                if (isImeComposing(e)) return;
                 if (e.key === 'Escape') { e.preventDefault(); close(); }
                 if (e.key === 'Enter') { e.preventDefault(); runReplace(); }
               }}

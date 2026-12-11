@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
+import { isImeComposing } from '../platform/ime';
 
 // Single canonical stacking pair for every centered modal dialog, replacing
 // the drifted 1000/1001 vs 2000/2001 values that had accumulated across
@@ -53,7 +54,7 @@ export function ModalShell({
     const token = {};
     escapeStack.push(token);
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || isImeComposing(e)) return;
       if (escapeStack[escapeStack.length - 1] !== token) return; // not topmost — ignore
       onCloseRef.current();
     }

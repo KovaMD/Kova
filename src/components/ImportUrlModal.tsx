@@ -3,6 +3,7 @@ import { fetchUrlText } from '../platform/ipc';
 import { useT } from '../i18n';
 import { ModalShell } from './ModalShell';
 import { toRawUrl } from '../engine/import/toRawUrl';
+import { isImeComposing } from '../platform/ime';
 
 interface ImportUrlModalProps {
   onImported: (text: string) => void;
@@ -35,6 +36,7 @@ export function ImportUrlModal({ onImported, onClose }: ImportUrlModalProps) {
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     // Escape-to-close is now handled globally by ModalShell.
+    if (isImeComposing(e)) return;
     if (e.key === 'Enter') handleImport();
   };
 

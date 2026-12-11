@@ -185,6 +185,30 @@ form on every plural message. Run it with `npx vitest run src/i18n`.
   (this is also why font family names elsewhere in the app are never
   translated).
 
+## Languages with other writing systems
+
+Simplified Chinese (`zh-CN.ts`) is the first locale outside the Latin and
+Cyrillic scripts. What it needed, for anyone adding Traditional Chinese,
+Japanese or Korean:
+
+- **Locale code.** Most locales use the bare language code (`de`, `es`). Use a
+  region tag only where one language has distinct written forms: `zh-CN` for
+  Simplified, and `zh-TW` would be Traditional. `matchLocale()` in
+  `src/i18n/locales.ts` sends `zh-TW`, `zh-HK`, `zh-MO` and `zh-Hant` systems
+  to `zh-TW` if it exists and to English otherwise, never to Simplified.
+- **Fonts.** The same Unicode character is drawn differently in Chinese,
+  Japanese and Korean, and browsers choose the shapes from `<html lang>`, which
+  Kova sets to the UI locale. Add a `:root:lang(<code>)` block in
+  `src/styles/global.css` naming that script's system fonts (see the `zh-CN`
+  block).
+- **Typography.** Follow the language's own conventions rather than copying
+  the English punctuation: the header of `zh-CN.ts` lists the ones used there
+  (full-width punctuation, spacing around Latin text and `{{tokens}}`).
+- Already handled for every language: IME composition (Enter and Escape that
+  confirm or cancel a candidate don't submit or close dialogs), word counts for
+  text without spaces, and spellcheck skipping scripts it has no dictionary
+  for.
+
 ## Out of scope for now
 
 A handful of things aren't wired into this system yet, and don't need to be
