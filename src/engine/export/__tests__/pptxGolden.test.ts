@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
 import { exportToPptx } from '../pptx';
 import { parseDocument } from '../../parser/markdownToSlides';
-import { BUILT_IN_THEMES, DEFAULT_THEME, sanitiseThemeOverrides, type Theme } from '../../theme';
+import { BUILT_IN_THEMES, type Theme } from '../../theme';
+import { resolveActiveTheme } from '../../activeTheme';
 
 // Golden XML snapshot suite (refactor card P0-05). Characterises the current
 // PPTX export end to end: each fixture deck in ./fixtures is parsed exactly as
@@ -47,22 +48,11 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE_DIR = join(HERE, 'fixtures');
 const FIXTURES = readdirSync(FIXTURE_DIR).filter((f) => f.endsWith('.md')).sort();
 
-// Mirrors App.tsx's activeTheme memo: base theme picked by frontmatter
-// `theme:`, then the sanitised `theme_overrides` merged on top. A data: logo
-// passes through unchanged there too (only local paths go via IPC).
+// The app's own resolver: base theme picked by frontmatter `theme:`, then the
+// sanitised `theme_overrides` merged on top. A data: logo passes through
+// unchanged (only local paths are loaded via IPC, in useThemeState).
 function resolveTheme(frontmatter: Record<string, unknown>): Theme {
-  const base = BUILT_IN_THEMES.find((t) => t.id === frontmatter.theme) ?? DEFAULT_THEME;
-  const overrides = sanitiseThemeOverrides((frontmatter.theme_overrides as Record<string, unknown>) ?? {});
-  const logo = 'logo' in overrides ? overrides.logo ?? undefined : base.logo;
-  return {
-    ...base, ...overrides,
-    logo,
-    colors: { ...base.colors, ...(overrides.colors ?? {}) },
-    fonts: { ...base.fonts, ...(overrides.fonts ?? {}) },
-    header: { ...base.header, ...(overrides.header ?? {}) },
-    footer: { ...base.footer, ...(overrides.footer ?? {}) },
-    toc: { ...base.toc, ...(overrides.toc ?? {}) },
-  };
+  return resolveActiveTheme({ frontmatter, library: BUILT_IN_THEMES, libraryLoaded: true }).theme;
 }
 
 // Strip anything that can legitimately differ between two identical exports.

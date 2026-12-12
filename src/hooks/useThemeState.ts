@@ -1,58 +1,53 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import * as ipc from '../platform/ipc';
 import {
   BUILT_IN_THEMES,
   DEFAULT_THEME,
   resolveCustomThemeLibrary,
-  sanitiseThemeOverrides,
   type Theme,
   type ThemeOverrides,
   type ThemeParseResult,
 } from '../engine/theme';
-import { registerBundledFonts } from '../engine/bundledFonts';
-import { extractFrontmatter } from '../engine/parser/frontmatter';
+import { resolveActiveTheme } from '../engine/activeTheme';
 import { imageMime } from '../engine/export/imageMime';
-import { useRemoteFonts } from './useRemoteFonts';
+import { useThemeFonts } from './useThemeFonts';
 import { bestEffort } from '../platform/bestEffort';
 
+/**
+ * How long `theme:` must name the same unknown theme before the
+ * MissingThemeBanner appears, so typing `theme: dark` by hand doesn't flash
+ * the banner (and fetch the theme registry) for `d`, `da` and `dar`.
+ */
+export const MISSING_THEME_DELAY_MS = 1500;
+
 export interface UseThemeStateOptions {
-  /** The document frontmatter's raw `theme_overrides:` value (unsanitised). */
-  rawThemeOverrides: unknown;
+  /** The document's frontmatter: `theme:` and `theme_overrides:` are read, both raw. */
+  frontmatter: { theme?: unknown; theme_overrides?: unknown };
   /** Surfaces custom-theme parse errors and `extends:` warnings. */
   onWarn: (message: string) => void;
 }
 
 export interface UseThemeStateResult {
-  /** Built-ins, then installed community themes, then any --theme path theme. */
+  /** The Theme library (built-ins, then installed themes), plus any --theme theme. */
   allThemes: Theme[];
-  activeThemeId: string;
-  setActiveThemeId: Dispatch<SetStateAction<string>>;
-  /** A frontmatter `theme:` naming a theme not in the library. */
-  missingThemeId: string | null;
-  setMissingThemeId: Dispatch<SetStateAction<string | null>>;
   /** Ids of the installed (non-built-in) themes. */
   installedRemoteIds: Set<string>;
   /** Sanitised per-deck overrides from the frontmatter. */
   themeOverrides: ThemeOverrides;
   /** The selected theme before the deck's own overrides are applied. */
   baseTheme: Theme;
-  /** baseTheme merged with themeOverrides, logo resolved to a data URL. */
+  /** The Active theme: baseTheme merged with themeOverrides, logo as a data URL. */
   activeTheme: Theme;
-  /** Re-read the custom themes directory into allThemes. */
-  reloadCustomThemes: () => void;
-  /** MissingThemeBanner install: reload, then switch to the installed theme. */
-  handleMissingThemeInstalled: (themeId: string) => void;
-  /** Pick the base theme named by a document's frontmatter `theme:` key. */
-  syncThemeFromContent: (text: string) => void;
   /**
-   * Theme resolved from --theme, if any. Consulted by reloadCustomThemes (so
-   * a later community-theme reload doesn't drop it from allThemes) and by the
-   * file watcher's silent-reload path in App (an external file edit
-   * re-syncing the theme from frontmatter must not clobber the CLI override
-   * mid-presentation).
+   * An unknown theme the deck has named for MISSING_THEME_DELAY_MS, unless the
+   * banner for that id was dismissed. Installing it reloads the library and
+   * the theme then applies by itself.
    */
-  cliThemeRef: RefObject<Theme | null>;
+  missingThemeId: string | null;
+  dismissMissingTheme: () => void;
+  /** Re-read the custom themes directory into the library. */
+  reloadCustomThemes: () => void;
   /**
    * Apply a --theme override: it replaces the deck's *base* theme for the
    * whole session; the frontmatter theme_overrides still ride on top.
@@ -61,108 +56,61 @@ export interface UseThemeStateResult {
 }
 
 /**
- * The main window's theme state: the theme library (built-ins plus installed
- * community themes, reloaded on demand and when the themes directory changes
- * on disk), the active and missing theme ids, the per-deck overrides, the
- * --theme CLI override, the resolved logo and the active theme's fonts.
+ * The main window's theme state. The Active theme is *derived* from the
+ * document (see engine/activeTheme): this hook only owns what the document
+ * can't hold: the Theme library loaded from disk (and its watcher), a CLI
+ * --theme, the last good base theme, the banner's timing, and loading the
+ * logo file.
  */
-export function useThemeState({ rawThemeOverrides, onWarn }: UseThemeStateOptions): UseThemeStateResult {
-  // Theme state: active theme id (base theme). The per-deck overrides on top of
-  // it are NOT state — they are derived from the document's own frontmatter
-  // (`theme_overrides:`), so the inspector and the editor's YAML can never
-  // drift apart.
-  const [allThemes, setAllThemes]         = useState<Theme[]>(BUILT_IN_THEMES);
-  const allThemesRef = useRef(BUILT_IN_THEMES as Theme[]);
-  useEffect(() => { allThemesRef.current = allThemes; }, [allThemes]);
-  const [activeThemeId, setActiveThemeId] = useState<string>(DEFAULT_THEME.id);
-  const [missingThemeId, setMissingThemeId]   = useState<string | null>(null);
-  const [resolvedLogoUrl, setResolvedLogoUrl] = useState<string | undefined>(undefined);
-  const cliThemeRef = useRef<Theme | null>(null);
+export function useThemeState({ frontmatter, onWarn }: UseThemeStateOptions): UseThemeStateResult {
+  const [library, setLibrary] = useState<Theme[]>(BUILT_IN_THEMES);
+  const [libraryLoaded, setLibraryLoaded] = useState(false);
+  const [cliTheme, setCliTheme] = useState<Theme | null>(null);
+  const [lastGoodId, setLastGoodId] = useState<string>(DEFAULT_THEME.id);
   const onWarnRef = useRef(onWarn);
   onWarnRef.current = onWarn;
 
-  // Overrides come straight from the frontmatter. Re-derive only when their
-  // serialised form actually changes, so `activeTheme` (and every slide
-  // thumbnail that depends on it) doesn't churn on unrelated keystrokes.
-  const themeOverridesJson = useMemo(
-    () => JSON.stringify(rawThemeOverrides ?? null),
-    [rawThemeOverrides],
+  // Re-resolve only when the theme keys' serialised form changes, so the
+  // Active theme (and every slide thumbnail that depends on it) doesn't churn
+  // on unrelated keystrokes.
+  const themeKeysJson = JSON.stringify([frontmatter.theme ?? null, frontmatter.theme_overrides ?? null]);
+  const resolved = useMemo(() => {
+    const [theme, theme_overrides] = JSON.parse(themeKeysJson) as [unknown, unknown];
+    return resolveActiveTheme({
+      frontmatter: { theme, theme_overrides },
+      library,
+      libraryLoaded,
+      cliTheme,
+      fallbackId: lastGoodId,
+    });
+  }, [themeKeysJson, library, libraryLoaded, cliTheme, lastGoodId]);
+
+  // Remember the last theme the deck resolved to, so naming an unknown one
+  // keeps it on screen rather than flashing the default.
+  const resolvedBaseId = resolved.source === 'document' || resolved.source === 'default' ? resolved.baseTheme.id : null;
+  useEffect(() => {
+    if (resolvedBaseId) setLastGoodId(resolvedBaseId);
+  }, [resolvedBaseId]);
+
+  const missingThemeId = useMissingThemeBanner(resolved.missingThemeId);
+
+  const allThemes = useMemo(
+    () => (cliTheme && !library.some((t) => t.id === cliTheme.id) ? [...library, cliTheme] : library),
+    [library, cliTheme],
   );
-  const themeOverrides = useMemo(() => {
-    return sanitiseThemeOverrides((rawThemeOverrides as Record<string, unknown>) ?? {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the serialised overrides so equal objects don't re-derive (see above)
-  }, [themeOverridesJson]);
 
   const installedRemoteIds = useMemo(
-    () => new Set(allThemes.filter((t) => !BUILT_IN_THEMES.some((b) => b.id === t.id)).map((t) => t.id)),
-    [allThemes],
+    () => new Set(library.filter((t) => !BUILT_IN_THEMES.some((b) => b.id === t.id)).map((t) => t.id)),
+    [library],
   );
 
-  // The selected theme before this document's own theme_overrides are
-  // applied — InspectorPanel needs it to tell whether an override actually
-  // differs from the theme's default (e.g. a header field toggled back to
-  // its original value) rather than merely being present as a key, since
-  // onHeaderChange/onFooterChange/onTocChange always write a whole object.
-  const baseTheme = useMemo<Theme>(
-    () => allThemes.find((t) => t.id === activeThemeId) ?? DEFAULT_THEME,
-    [allThemes, activeThemeId],
+  const logoDataUrl = useLogoDataUrl(resolved.theme.logo);
+  const activeTheme = useMemo<Theme>(
+    () => (resolved.theme.logo === logoDataUrl ? resolved.theme : { ...resolved.theme, logo: logoDataUrl }),
+    [resolved.theme, logoDataUrl],
   );
 
-  // Resolved theme = base theme merged with overrides
-  const activeTheme = useMemo<Theme>(() => {
-    const base = baseTheme;
-    return { ...base, ...themeOverrides,
-      // Swap in the pre-resolved data URL for the logo (see the effect below):
-      // the asset protocol cannot reliably serve absolute Windows paths outside
-      // the home directory, so we read the file via IPC and embed it as base64.
-      logo: resolvedLogoUrl,
-      colors: {
-        ...base.colors,
-        ...(themeOverrides.colors ?? {}),
-        // Nested, so frontmatter can override one callout key and keep the
-        // theme's others (issue #283).
-        ...(themeOverrides.colors?.callout_colors
-          ? { callout_colors: { ...base.colors.callout_colors, ...themeOverrides.colors.callout_colors } }
-          : {}),
-      },
-      fonts:  { ...base.fonts,  ...(themeOverrides.fonts  ?? {}) },
-      header: { ...base.header, ...(themeOverrides.header ?? {}) },
-      footer: { ...base.footer, ...(themeOverrides.footer ?? {}) },
-      toc: { ...base.toc, ...(themeOverrides.toc ?? {}) },
-    };
-  }, [baseTheme, themeOverrides, resolvedLogoUrl]);
-
-  // Effective raw logo: an explicit override (a path, or `null` to hide it)
-  // wins; otherwise fall back to the base theme's own logo.
-  const rawLogoSrc = useMemo(() => {
-    if ('logo' in themeOverrides) return themeOverrides.logo ?? undefined;
-    const base = allThemes.find((t) => t.id === activeThemeId) ?? DEFAULT_THEME;
-    return base.logo;
-  }, [themeOverrides, allThemes, activeThemeId]);
-
-  // Resolve the raw logo path to a data URL via IPC so the image works in both
-  // windows regardless of asset-protocol scope restrictions on Windows.
-  useEffect(() => {
-    let cancelled = false;
-    const raw = rawLogoSrc;
-    if (!raw) { setResolvedLogoUrl(undefined); return; }
-    if (/^(https?:|data:)/i.test(raw)) { setResolvedLogoUrl(raw); return; }
-    const mime = imageMime(raw);
-    ipc.readFileB64(raw)
-      .then((b64) => { if (!cancelled) setResolvedLogoUrl(`data:${mime};base64,${b64}`); })
-      .catch(() => { if (!cancelled) setResolvedLogoUrl(undefined); });
-    return () => { cancelled = true; };
-  }, [rawLogoSrc]);
-
-  useEffect(() => {
-    if (activeTheme.bundledFonts?.length) {
-      registerBundledFonts(activeTheme.bundledFonts);
-    }
-  }, [activeTheme.bundledFonts]);
-
-  // Download-once, verify, and register any remote fonts declared by the active theme.
-  // Re-runs only on theme identity change since remoteFonts are theme-level, not overrides.
-  useRemoteFonts(activeTheme.remoteFonts, { rerunKey: activeThemeId });
+  useThemeFonts(activeTheme);
 
   const reloadCustomThemes = useCallback(() => {
     void bestEffort(ipc.loadCustomThemes()
@@ -172,23 +120,12 @@ export function useThemeState({ rawThemeOverrides, onWarn }: UseThemeStateOption
         const { results, warnings } = resolveCustomThemeLibrary(entries, dir);
         const custom = results.filter((r): r is Extract<ThemeParseResult, { ok: true }> => r.ok).map((r) => r.theme);
         const errors = results.filter((r): r is Extract<ThemeParseResult, { ok: false }> => !r.ok).map((r) => r.error);
-        setAllThemes(() => {
-          const base = custom.length > 0 ? [...BUILT_IN_THEMES, ...custom] : BUILT_IN_THEMES;
-          // Keep a --theme=path/to.yaml theme alive: it lives outside the
-          // config dir, so rebuilding the list from disk would drop it.
-          const cliTheme = cliThemeRef.current;
-          return cliTheme && !base.some((t) => t.id === cliTheme.id) ? [...base, cliTheme] : base;
-        });
+        setLibrary(custom.length > 0 ? [...BUILT_IN_THEMES, ...custom] : BUILT_IN_THEMES);
         const messages = [...errors, ...warnings];
         if (messages.length > 0) onWarnRef.current(`Theme issue:\n${messages.join('\n')}`);
-      }), 'loadCustomThemes');
+      })
+      .finally(() => setLibraryLoaded(true)), 'loadCustomThemes');
   }, []);
-
-  const handleMissingThemeInstalled = useCallback((themeId: string) => {
-    reloadCustomThemes();
-    setActiveThemeId(themeId);
-    setMissingThemeId(null);
-  }, [reloadCustomThemes]);
 
   // Load custom themes from the platform config dir on startup
   useEffect(() => { reloadCustomThemes(); }, [reloadCustomThemes]);
@@ -210,59 +147,54 @@ export function useThemeState({ rawThemeOverrides, onWarn }: UseThemeStateOption
     };
   }, [reloadCustomThemes]);
 
-  // Resolve a formerly-missing theme once custom themes finish loading.
-  // Fixes a startup race: if the session file loads before load_custom_themes
-  // returns, applyFileContent marks the theme missing even though it is installed.
-  useEffect(() => {
-    if (!missingThemeId) return;
-    const found = allThemes.find((t) => t.id === missingThemeId);
-    if (!found) return;
-    setActiveThemeId(found.id);
-    setMissingThemeId(null);
-  }, [allThemes, missingThemeId]);
-
-  // Pick the base theme named by a document's frontmatter `theme:` key (the
-  // per-deck overrides ride along in `theme_overrides:` and are derived, not
-  // synced here). A `theme:` naming a theme not in the library flags the
-  // MissingThemeBanner instead.
-  const syncThemeFromContent = useCallback((text: string) => {
-    const { frontmatter: fm } = extractFrontmatter(text);
-    if (typeof fm.theme === 'string') {
-      const found = allThemesRef.current.find((t) => t.id === fm.theme);
-      if (found) {
-        setActiveThemeId(found.id);
-        setMissingThemeId(null);
-      } else {
-        setMissingThemeId(fm.theme);
-      }
-    } else {
-      setActiveThemeId(DEFAULT_THEME.id);
-      setMissingThemeId(null);
-    }
-  }, []);
-
-  const applyCliTheme = useCallback((cliTheme: Theme) => {
-    cliThemeRef.current = cliTheme;
-    const id = cliTheme.id;
-    setAllThemes((prev) => prev.some((t) => t.id === id) ? prev : [...prev, cliTheme]);
-    setActiveThemeId(id);
-    setMissingThemeId(null);
-  }, []);
-
   return {
     allThemes,
-    activeThemeId,
-    setActiveThemeId,
-    missingThemeId,
-    setMissingThemeId,
     installedRemoteIds,
-    themeOverrides,
-    baseTheme,
+    themeOverrides: resolved.overrides,
+    baseTheme: resolved.baseTheme,
     activeTheme,
+    missingThemeId: missingThemeId.id,
+    dismissMissingTheme: missingThemeId.dismiss,
     reloadCustomThemes,
-    handleMissingThemeInstalled,
-    syncThemeFromContent,
-    cliThemeRef,
-    applyCliTheme,
+    applyCliTheme: setCliTheme,
   };
+}
+
+/**
+ * The missing theme to show a banner for: one that has stayed the same for
+ * MISSING_THEME_DELAY_MS and whose banner hasn't been dismissed. Clearing is
+ * immediate.
+ */
+function useMissingThemeBanner(missingId: string | null): { id: string | null; dismiss: () => void } {
+  const [stableId, setStableId] = useState<string | null>(null);
+  const [dismissedId, setDismissedId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!missingId) { setStableId(null); return; }
+    const timer = setTimeout(() => setStableId(missingId), MISSING_THEME_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [missingId]);
+  const id = stableId && stableId === missingId && stableId !== dismissedId ? stableId : null;
+  const dismiss = useCallback(() => setDismissedId(id), [id]);
+  return { id, dismiss };
+}
+
+/**
+ * A logo path read into a data URL via IPC, so the image works in both
+ * windows regardless of asset-protocol scope restrictions on Windows (absolute
+ * paths outside the home directory). Web and data URLs pass straight through.
+ */
+function useLogoDataUrl(logo: string | undefined): string | undefined {
+  const passThrough = !logo || /^(https?:|data:)/i.test(logo);
+  const [loaded, setLoaded] = useState<{ path: string; url: string | undefined } | null>(null);
+  useEffect(() => {
+    if (!logo || passThrough) return;
+    let cancelled = false;
+    const mime = imageMime(logo);
+    ipc.readFileB64(logo)
+      .then((b64) => { if (!cancelled) setLoaded({ path: logo, url: `data:${mime};base64,${b64}` }); })
+      .catch(() => { if (!cancelled) setLoaded({ path: logo, url: undefined }); });
+    return () => { cancelled = true; };
+  }, [logo, passThrough]);
+  if (passThrough) return logo;
+  return loaded?.path === logo ? loaded.url : undefined;
 }

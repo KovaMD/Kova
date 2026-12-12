@@ -30,7 +30,7 @@ vi.mock('@tauri-apps/api/core', () => ({ convertFileSrc: (p: string) => `asset:/
 const fonts = vi.hoisted(() => ({ registerCachedFont: vi.fn(), registerBundledFonts: vi.fn() }));
 vi.mock('../../engine/bundledFonts', () => fonts);
 
-import { useThemeState, type UseThemeStateOptions } from '../useThemeState';
+import { useThemeState, MISSING_THEME_DELAY_MS, type UseThemeStateOptions } from '../useThemeState';
 
 const MINE_YAML = (primary: string) => `name: Mine\ncolors:\n  primary: "${primary}"\n`;
 
@@ -41,10 +41,12 @@ function deferredLoad() {
   return { promise, resolve };
 }
 
-function setup(initial: Partial<UseThemeStateOptions> = {}) {
+type Props = Partial<UseThemeStateOptions['frontmatter']>;
+
+function setup(initial: Props = {}) {
   const onWarn = vi.fn<(message: string) => void>();
-  const hook = renderHook((props: Partial<UseThemeStateOptions>) =>
-    useThemeState({ rawThemeOverrides: undefined, onWarn, ...props }), { initialProps: initial });
+  const hook = renderHook((frontmatter: Props) =>
+    useThemeState({ frontmatter, onWarn }), { initialProps: initial });
   return { ...hook, onWarn };
 }
 
@@ -63,7 +65,7 @@ describe('useThemeState: custom themes', () => {
     await waitFor(() => expect(result.current.allThemes.some((t) => t.id === 'mine')).toBe(true));
     expect([...result.current.installedRemoteIds]).toEqual(['mine']);
     expect(ipc.startWatchingThemes).toHaveBeenCalledTimes(1);
-    expect(result.current.activeThemeId).toBe(DEFAULT_THEME.id);
+    expect(result.current.baseTheme).toBe(DEFAULT_THEME);
   });
 
   it('reports broken theme files through onWarn', async () => {
@@ -75,10 +77,8 @@ describe('useThemeState: custom themes', () => {
 
   it('reloads a custom theme edited on disk (debounced theme-files-changed)', async () => {
     ipc.loadCustomThemes.mockResolvedValue(['/themes', [['mine', MINE_YAML('#111111')]]]);
-    const { result } = setup();
-    await waitFor(() => expect(result.current.allThemes.some((t) => t.id === 'mine')).toBe(true));
-    act(() => result.current.setActiveThemeId('mine'));
-    expect(result.current.activeTheme.colors.primary).toBe('#111111');
+    const { result } = setup({ theme: 'mine' });
+    await waitFor(() => expect(result.current.activeTheme.colors.primary).toBe('#111111'));
 
     ipc.loadCustomThemes.mockResolvedValue(['/themes', [['mine', MINE_YAML('#222222')]]]);
     vi.useFakeTimers();
@@ -103,49 +103,92 @@ describe('useThemeState: custom themes', () => {
   });
 });
 
+// ── Theme derived from the document ──────────────────────────────────────────
+
+describe('useThemeState: derived from the frontmatter', () => {
+  it('follows `theme:` as the document changes, and the default when none is named', () => {
+    const { result, rerender } = setup({ theme: 'dark' });
+    expect(result.current.baseTheme.id).toBe('dark');
+    rerender({ theme: 'slate' });
+    expect(result.current.baseTheme.id).toBe('slate');
+    rerender({});
+    expect(result.current.baseTheme).toBe(DEFAULT_THEME);
+  });
+
+  it('keeps the last good theme while `theme:` names an unknown one', async () => {
+    const { result, rerender } = setup({ theme: 'dark' });
+    await waitFor(() => expect(ipc.loadCustomThemes).toHaveBeenCalled());
+    rerender({ theme: 'da' });
+    expect(result.current.baseTheme.id).toBe('dark');
+  });
+});
+
 // ── Missing theme ────────────────────────────────────────────────────────────
 
 describe('useThemeState: missing theme', () => {
-  it('resolves a theme flagged missing before the library finished loading', async () => {
+  it('waits for the library instead of flagging an installed theme missing', async () => {
     const load = deferredLoad();
     ipc.loadCustomThemes.mockReturnValue(load.promise);
-    const { result } = setup();
-
-    // The session file loads first: its theme is not in the library yet.
-    act(() => result.current.syncThemeFromContent('---\ntheme: mine\n---\n# Hi\n'));
-    expect(result.current.missingThemeId).toBe('mine');
-    expect(result.current.activeThemeId).toBe(DEFAULT_THEME.id);
-
-    await act(async () => { load.resolve([['mine', MINE_YAML('#123456')]]); await load.promise; });
-    await waitFor(() => expect(result.current.activeThemeId).toBe('mine'));
-    expect(result.current.missingThemeId).toBeNull();
+    vi.useFakeTimers();
+    try {
+      const { result } = setup({ theme: 'mine' });
+      await act(() => vi.advanceTimersByTimeAsync(MISSING_THEME_DELAY_MS * 2));
+      expect(result.current.missingThemeId).toBeNull();
+      await act(async () => { load.resolve([['mine', MINE_YAML('#123456')]]); await load.promise; });
+      expect(result.current.baseTheme.id).toBe('mine');
+      await act(() => vi.advanceTimersByTimeAsync(MISSING_THEME_DELAY_MS * 2));
+      expect(result.current.missingThemeId).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it('stays missing when the theme is genuinely not installed', async () => {
-    const { result } = setup();
-    await waitFor(() => expect(ipc.loadCustomThemes).toHaveBeenCalled());
-    act(() => result.current.syncThemeFromContent('---\ntheme: nowhere\n---\n'));
-    expect(result.current.missingThemeId).toBe('nowhere');
-    expect(result.current.activeThemeId).toBe(DEFAULT_THEME.id);
+  it('shows the banner only once an unknown id has settled', async () => {
+    vi.useFakeTimers();
+    try {
+      const { result, rerender } = setup({ theme: 'no' });
+      await act(() => vi.advanceTimersByTimeAsync(0)); // library load settles
+      await act(() => vi.advanceTimersByTimeAsync(MISSING_THEME_DELAY_MS - 100));
+      rerender({ theme: 'nowhere' });
+      await act(() => vi.advanceTimersByTimeAsync(MISSING_THEME_DELAY_MS - 100));
+      expect(result.current.missingThemeId).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(result.current.missingThemeId).toBe('nowhere');
+      // Clearing is immediate.
+      rerender({ theme: 'dark' });
+      expect(result.current.missingThemeId).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it('syncs a known theme, and falls back to the default when none is named', () => {
-    const { result } = setup();
-    act(() => result.current.syncThemeFromContent('---\ntheme: dark\n---\n'));
-    expect(result.current.activeThemeId).toBe('dark');
-    act(() => result.current.syncThemeFromContent('# no frontmatter\n'));
-    expect(result.current.activeThemeId).toBe(DEFAULT_THEME.id);
-    expect(result.current.missingThemeId).toBeNull();
+  it('remembers a dismissal for that id only', async () => {
+    vi.useFakeTimers();
+    try {
+      const { result, rerender } = setup({ theme: 'nowhere' });
+      await act(() => vi.advanceTimersByTimeAsync(0)); // library load settles
+      await act(() => vi.advanceTimersByTimeAsync(MISSING_THEME_DELAY_MS));
+      expect(result.current.missingThemeId).toBe('nowhere');
+      act(() => result.current.dismissMissingTheme());
+      expect(result.current.missingThemeId).toBeNull();
+      rerender({ theme: 'elsewhere' });
+      await act(() => vi.advanceTimersByTimeAsync(MISSING_THEME_DELAY_MS));
+      expect(result.current.missingThemeId).toBe('elsewhere');
+      rerender({ theme: 'nowhere' });
+      await act(() => vi.advanceTimersByTimeAsync(MISSING_THEME_DELAY_MS));
+      expect(result.current.missingThemeId).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it('handleMissingThemeInstalled reloads and switches to the installed theme', async () => {
-    const { result } = setup();
-    act(() => result.current.syncThemeFromContent('---\ntheme: mine\n---\n'));
+  it('applies a theme once it is installed and the library reloads', async () => {
+    const { result } = setup({ theme: 'mine' });
+    await waitFor(() => expect(ipc.loadCustomThemes).toHaveBeenCalledTimes(1));
     ipc.loadCustomThemes.mockResolvedValue(['/themes', [['mine', MINE_YAML('#123456')]]]);
-    act(() => result.current.handleMissingThemeInstalled('mine'));
-    expect(result.current.activeThemeId).toBe('mine');
-    expect(result.current.missingThemeId).toBeNull();
+    act(() => result.current.reloadCustomThemes());
     await waitFor(() => expect(result.current.activeTheme.colors.primary).toBe('#123456'));
+    expect(result.current.missingThemeId).toBeNull();
   });
 });
 
@@ -154,18 +197,17 @@ describe('useThemeState: missing theme', () => {
 describe('useThemeState: CLI theme', () => {
   const cliTheme: Theme = { ...DEFAULT_THEME, id: 'cli:brand', name: 'Brand', colors: { ...DEFAULT_THEME.colors, primary: '#ABCDEF' } };
 
-  it('applies the CLI theme as the base theme, with frontmatter overrides on top', async () => {
-    const { result, rerender } = setup();
+  it('replaces the frontmatter theme as the base, with frontmatter overrides on top', () => {
+    const { result, rerender } = setup({ theme: 'dark' });
     act(() => result.current.applyCliTheme(cliTheme));
-    expect(result.current.cliThemeRef.current).toBe(cliTheme);
-    expect(result.current.activeThemeId).toBe('cli:brand');
     expect(result.current.baseTheme).toBe(cliTheme);
-    rerender({ rawThemeOverrides: { colors: { accent: '#FF0000' } } });
+    rerender({ theme: 'slate', theme_overrides: { colors: { accent: '#FF0000' } } });
+    expect(result.current.baseTheme).toBe(cliTheme);
     expect(result.current.activeTheme.colors.primary).toBe('#ABCDEF');
     expect(result.current.activeTheme.colors.accent).toBe('#FF0000');
   });
 
-  it('survives a later custom-theme reload', async () => {
+  it('stays listed in allThemes across a custom-theme reload', async () => {
     const { result } = setup();
     await waitFor(() => expect(ipc.loadCustomThemes).toHaveBeenCalledTimes(1));
     act(() => result.current.applyCliTheme(cliTheme));
@@ -173,7 +215,7 @@ describe('useThemeState: CLI theme', () => {
     act(() => result.current.reloadCustomThemes());
     await waitFor(() => expect(result.current.allThemes.some((t) => t.id === 'mine')).toBe(true));
     expect(result.current.allThemes.filter((t) => t.id === 'cli:brand')).toHaveLength(1);
-    expect(result.current.activeThemeId).toBe('cli:brand');
+    expect(result.current.baseTheme).toBe(cliTheme);
   });
 
   it('wins over the startup library load even when that load settles afterwards', async () => {
@@ -191,25 +233,25 @@ describe('useThemeState: CLI theme', () => {
 
 describe('useThemeState: overrides and logo', () => {
   it('keeps activeTheme stable when the overrides only change identity', () => {
-    const { result, rerender } = setup({ rawThemeOverrides: { colors: { accent: '#00FF00' } } });
+    const { result, rerender } = setup({ theme_overrides: { colors: { accent: '#00FF00' } } });
     const first = result.current.activeTheme;
     expect(first.colors.accent).toBe('#00FF00');
-    rerender({ rawThemeOverrides: { colors: { accent: '#00FF00' } } });
+    rerender({ theme_overrides: { colors: { accent: '#00FF00' } } });
     expect(result.current.activeTheme).toBe(first);
-    rerender({ rawThemeOverrides: { colors: { accent: '#0000FF' } } });
+    rerender({ theme_overrides: { colors: { accent: '#0000FF' } } });
     expect(result.current.activeTheme.colors.accent).toBe('#0000FF');
   });
 
   it('resolves a logo path to a data URL, and a null override hides it', async () => {
-    const { result, rerender } = setup({ rawThemeOverrides: { logo: '/img/logo.png' } });
+    const { result, rerender } = setup({ theme_overrides: { logo: '/img/logo.png' } });
     await waitFor(() => expect(result.current.activeTheme.logo).toBe('data:image/png;base64,QkFTRTY0'));
     expect(ipc.readFileB64).toHaveBeenCalledWith('/img/logo.png');
-    rerender({ rawThemeOverrides: { logo: null } });
+    rerender({ theme_overrides: { logo: null } });
     await waitFor(() => expect(result.current.activeTheme.logo).toBeUndefined());
   });
 
   it('passes web and data logos through without IPC', async () => {
-    const { result } = setup({ rawThemeOverrides: { logo: 'https://x.test/l.svg' } });
+    const { result } = setup({ theme_overrides: { logo: 'https://x.test/l.svg' } });
     await waitFor(() => expect(result.current.activeTheme.logo).toBe('https://x.test/l.svg'));
     expect(ipc.readFileB64).not.toHaveBeenCalled();
   });
@@ -221,8 +263,8 @@ describe('useThemeState: overrides and logo', () => {
     act(() => result.current.applyCliTheme(fontTheme));
     await waitFor(() => expect(fonts.registerCachedFont).toHaveBeenCalledTimes(1));
     expect(fonts.registerBundledFonts).toHaveBeenCalledWith(['Inter']);
-    rerender({ rawThemeOverrides: { colors: { accent: '#010203' } } });
-    rerender({ rawThemeOverrides: { colors: { accent: '#040506' } } });
+    rerender({ theme_overrides: { colors: { accent: '#010203' } } });
+    rerender({ theme_overrides: { colors: { accent: '#040506' } } });
     expect(ipc.downloadAndCacheFont).toHaveBeenCalledTimes(1);
     expect(ipc.downloadAndCacheFont).toHaveBeenCalledWith(font.url, 'cc');
   });

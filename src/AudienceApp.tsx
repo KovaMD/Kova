@@ -7,8 +7,7 @@ import { DEFAULT_DECK, DeckProvider, type DeckContextValue } from './components/
 import { SLIDE_W, ScaledSlideBox, LaserDot } from './components/presentation/presentationShared';
 import type { Slide, AspectRatio } from './engine/types';
 import type { Theme } from './engine/theme';
-import { registerBundledFonts } from './engine/bundledFonts';
-import { useRemoteFonts } from './hooks/useRemoteFonts';
+import { useThemeFonts } from './hooks/useThemeFonts';
 import { I18nProvider, useT } from './i18n';
 import { loadSettings } from './store/settings';
 import './styles/global.css';
@@ -86,18 +85,11 @@ function AudienceAppInner({ showProgressBar }: { showProgressBar: boolean }) {
     return () => { unlistenInit?.(); unlistenNav?.(); unlistenExit?.(); unlistenLaser?.(); unlistenBlank?.(); };
   }, []);
 
-  // Register the active theme's bundled/remote fonts in *this* window's document.
-  // App.tsx does this for the main window, but that document is entirely separate
-  // from this one — without this, a theme using a custom font would render
-  // correctly for the presenter and silently fall back to a generic font on the
-  // audience-facing screen, the one piece of hardware the audience actually sees.
-  useEffect(() => {
-    if (initData?.theme.bundledFonts?.length) {
-      registerBundledFonts(initData.theme.bundledFonts);
-    }
-  }, [initData?.theme.bundledFonts]);
-
-  useRemoteFonts(initData?.theme.remoteFonts);
+  // Register the theme's fonts in *this* window's document. The main window's
+  // registration is invisible here: without this, a theme using a custom font
+  // would render correctly for the presenter and silently fall back to a
+  // generic font on the audience-facing screen.
+  useThemeFonts(initData?.theme);
 
   // Table-of-contents click on the audience-facing screen — resolve the real
   // slide index to a visible-slide index (mirrors PresentationOverlay's own
