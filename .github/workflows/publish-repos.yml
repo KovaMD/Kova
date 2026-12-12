@@ -180,7 +180,7 @@ jobs:
           curl -fsSL https://dl.flathub.org/repo/flathub.gpg -o /tmp/flathub.gpg
           flatpak remote-add --user --if-not-exists flathub \
             https://dl.flathub.org/repo/ --gpg-import=/tmp/flathub.gpg
-          flatpak install --user -y --noninteractive flathub org.gnome.Platform//49 org.gnome.Sdk//49
+          flatpak install --user -y --noninteractive flathub org.gnome.Platform//51 org.gnome.Sdk//51
 
       - name: Resolve release tag
         env:

@@ -10,7 +10,7 @@
 #   flatpak-builder --user --install --force-clean build packaging/flatpak/md.kova.app.yml
 id: md.kova.app
 runtime: org.gnome.Platform
-runtime-version: '49'
+runtime-version: '51'
 sdk: org.gnome.Sdk
 command: kova
 

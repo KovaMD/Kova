@@ -109,7 +109,7 @@ flatpak run md.kova.app
 Or build it locally from the manifest:
 
 ```bash
-flatpak install flathub org.gnome.Platform//49 org.gnome.Sdk//49
+flatpak install flathub org.gnome.Platform//51 org.gnome.Sdk//51
 curl -fsSL -o packaging/flatpak/kova.deb \
   https://github.com/KovaMD/Kova/releases/latest/download/Kova_Linux.deb
 flatpak-builder --user --install --force-clean build packaging/flatpak/md.kova.app.yml
