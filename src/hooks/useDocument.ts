@@ -12,10 +12,16 @@ import { loadRecentFiles, addRecentFile, removeRecentFile, clearRecentFiles } fr
 import type { PendingCli } from '../types/cli';
 import { bestEffort } from '../platform/bestEffort';
 
-export function makeStarter() {
+/**
+ * The File > New deck. It names its theme in the frontmatter (the user's
+ * Default theme setting) so the file alone decides how it looks: saving and
+ * reopening it, or opening it on another machine, keeps the same theme.
+ */
+export function makeStarter(themeId: string) {
   return `---
 title: My Presentation
 date: ${new Date().getFullYear()}
+theme: ${themeId}
 ---
 
 # My Presentation
@@ -30,21 +36,6 @@ date: ${new Date().getFullYear()}
 `;
 }
 
-/**
- * The theme operations the document lifecycle drives. App owns the theme
- * state (useThemeState), which itself derives from the document content, so
- * these are passed through as a port rather than the hook depending on it.
- * Called only from event handlers and effects, never during render.
- */
-export interface DocumentThemePort {
-  /** Pick the base theme named by a document's frontmatter `theme:` key. */
-  syncThemeFromContent: (text: string) => void;
-  /** True while a CLI --theme override supersedes the deck's own theme. */
-  isCliThemeActive: () => boolean;
-  setActiveThemeId: (id: string) => void;
-  setMissingThemeId: (id: string | null) => void;
-}
-
 export type DocumentSettings = Pick<
   AppSettings,
   'confirmOnClose' | 'autosave' | 'autosaveIntervalSeconds' | 'defaultThemeId' | 'startupBehavior' | 'showFrontmatter'
@@ -52,7 +43,6 @@ export type DocumentSettings = Pick<
 
 export interface UseDocumentOptions {
   settings: DocumentSettings;
-  theme: DocumentThemePort;
   setCurrentSlideIndex: (index: number) => void;
   /** Scrolled to the restored slide after a last-session restore. */
   editorRef: RefObject<EditorHandle | null>;
@@ -141,14 +131,12 @@ export interface UseDocumentResult {
  */
 export function useDocument({
   settings,
-  theme,
   setCurrentSlideIndex,
   editorRef,
   coldPresent,
   getPendingCli,
   setWarnMessage,
 }: UseDocumentOptions): UseDocumentResult {
-  const { syncThemeFromContent, isCliThemeActive, setActiveThemeId, setMissingThemeId } = theme;
   const [filePath, setFilePath] = useState<string | null>(null);
   const [content, setContent]   = useState('');
   const [isDirty, setIsDirty]   = useState(false);
@@ -225,9 +213,6 @@ export function useDocument({
         setShowExternalChangeDialog(true);
       } else {
         // No unsaved edits — reload silently then surface a dismissable banner.
-        // Skip the frontmatter theme re-sync when a CLI --theme override is
-        // active: it supersedes the deck's theme for the whole session.
-        if (!isCliThemeActive()) syncThemeFromContent(newContent);
         setContent(newContent);
         setIsDirty(false);
         diskContentRef.current = newContent;
@@ -235,8 +220,7 @@ export function useDocument({
       }
     });
     return () => { unlisten.then((fn) => fn()); };
-  // Both are stable in App (port callbacks over hook-owned refs): runs once.
-  }, [isCliThemeActive, syncThemeFromContent]);
+  }, []);
 
   const guardDirty = useCallback((action: () => void) => {
     if (isDirty && settings.confirmOnClose) {
@@ -250,18 +234,15 @@ export function useDocument({
     guardDirty(async () => {
       await bestEffort(ipc.stopWatching(), 'stopWatching');
       setFilePath(null);
-      setContent(makeStarter());
+      setContent(makeStarter(settings.defaultThemeId));
       setIsDirty(false);
       setCurrentSlideIndex(0);
-      setActiveThemeId(settings.defaultThemeId);
-      setMissingThemeId(null);
     });
-  }, [guardDirty, settings.defaultThemeId, setActiveThemeId, setMissingThemeId, setCurrentSlideIndex]);
+  }, [guardDirty, settings.defaultThemeId, setCurrentSlideIndex]);
 
-  // Shared post-load sequence: apply theme, content, and watcher for a file that
+  // Shared post-load sequence: apply content and watcher for a file that
   // has already been read (or generated) and saved to disk.
   const applyFileContent = useCallback(async (text: string, path: string) => {
-    syncThemeFromContent(text);
     setFilePath(path);
     setContent(text);
     setIsDirty(false);
@@ -271,7 +252,7 @@ export function useDocument({
     setMarpPrompt(isMarp(text) ? { text, dir: dirname(path) } : null);
     setImportDir('');
     setMarpLoss(null);
-  }, [syncThemeFromContent, setCurrentSlideIndex]);
+  }, [setCurrentSlideIndex]);
 
   // Startup restore — only when the user has opted in via Settings. Best-effort:
   // a deleted/moved/unreadable file just leaves the app at its normal blank
@@ -584,12 +565,11 @@ export function useDocument({
     if (!path) return;
     try {
       const newContent: string = await ipc.readFile(path);
-      syncThemeFromContent(newContent);
       setContent(newContent);
       setIsDirty(false);
       diskContentRef.current = newContent;
     } catch (err) { console.error('Failed to reload file:', err); }
-  }, [syncThemeFromContent]);
+  }, []);
 
   const saveAsExternalChange = useCallback(async () => {
     setShowExternalChangeDialog(false);

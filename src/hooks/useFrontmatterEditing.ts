@@ -14,11 +14,9 @@ import type { ThemeOverridePatch } from '../engine/theme';
 export interface UseFrontmatterEditingOptions {
   setContent: Dispatch<SetStateAction<string>>;
   setIsDirty: (dirty: boolean) => void;
-  /** useThemeState's selected-theme setter, updated with the document. */
-  setActiveThemeId: (id: string) => void;
 }
 
-export function useFrontmatterEditing({ setContent, setIsDirty, setActiveThemeId }: UseFrontmatterEditingOptions) {
+export function useFrontmatterEditing({ setContent, setIsDirty }: UseFrontmatterEditingOptions) {
   const edit = useCallback((apply: (prev: string) => string) => {
     setContent((prev) => {
       const next = apply(prev);
@@ -27,10 +25,11 @@ export function useFrontmatterEditing({ setContent, setIsDirty, setActiveThemeId
     });
   }, [setContent, setIsDirty]);
 
+  // The Active theme is derived from the frontmatter, so writing `theme:` is
+  // all it takes to switch.
   const handleThemeSelect = useCallback((id: string) => {
-    setActiveThemeId(id);
     edit((prev) => switchTheme(prev, id));
-  }, [setActiveThemeId, edit]);
+  }, [edit]);
 
   // Writing straight to the frontmatter keeps the editor's YAML and the
   // inspector in lock-step.

@@ -71,12 +71,6 @@ const NO_CLI: PendingCli = {
 } as PendingCli;
 
 function setup(overrides: Partial<UseDocumentOptions> & { settings?: Partial<DocumentSettings> } = {}) {
-  const theme = {
-    syncThemeFromContent: vi.fn<(text: string) => void>(),
-    isCliThemeActive: vi.fn<() => boolean>(() => false),
-    setActiveThemeId: vi.fn<(id: string) => void>(),
-    setMissingThemeId: vi.fn<(id: string | null) => void>(),
-  };
   const scrollToSlide = vi.fn<(index: number) => void>();
   const editorRef = { current: { scrollToSlide } as unknown as EditorHandle } as RefObject<EditorHandle | null>;
   const setCurrentSlideIndex = vi.fn<(index: number) => void>();
@@ -85,7 +79,6 @@ function setup(overrides: Partial<UseDocumentOptions> & { settings?: Partial<Doc
   const { settings: settingsOverride, ...rest } = overrides;
   const base: UseDocumentOptions = {
     settings: { ...SETTINGS, ...settingsOverride },
-    theme,
     setCurrentSlideIndex,
     editorRef,
     coldPresent: false,
@@ -94,7 +87,7 @@ function setup(overrides: Partial<UseDocumentOptions> & { settings?: Partial<Doc
     ...rest,
   };
   const hook = renderHook((props: Partial<UseDocumentOptions>) => useDocument({ ...base, ...props }), { initialProps: {} });
-  return { ...hook, theme, scrollToSlide, setCurrentSlideIndex, setWarnMessage, getPendingCli: base.getPendingCli };
+  return { ...hook, scrollToSlide, setCurrentSlideIndex, setWarnMessage, getPendingCli: base.getPendingCli };
 }
 
 type Hook = ReturnType<typeof setup>['result'];
@@ -137,12 +130,11 @@ afterEach(() => {
 describe('useDocument: open', () => {
   it('opens the chosen file: stops the old watcher, reads, applies and watches', async () => {
     disk.set('/d/a.md', '---\ntheme: dark\n---\n# A\n');
-    const { result, theme, setCurrentSlideIndex } = setup();
+    const { result, setCurrentSlideIndex } = setup();
     await openViaDialog(result, '/d/a.md');
 
     expect(result.current.content).toBe('---\ntheme: dark\n---\n# A\n');
     expect(result.current.isDirty).toBe(false);
-    expect(theme.syncThemeFromContent).toHaveBeenCalledWith('---\ntheme: dark\n---\n# A\n');
     expect(setCurrentSlideIndex).toHaveBeenCalledWith(0);
     expect(ipc.stopWatching).toHaveBeenCalledTimes(1);
     expect(ipc.startWatching).toHaveBeenCalledWith('/d/a.md');
@@ -205,16 +197,15 @@ describe('useDocument: open', () => {
     expect(ipc.startWatching).toHaveBeenCalledWith('/x/imported.md');
   });
 
-  it('File > New loads the starter deck and resets the theme', async () => {
-    const { result, theme, setCurrentSlideIndex } = setup();
+  it('File > New loads the starter deck, naming the Default theme setting', async () => {
+    const { result, setCurrentSlideIndex } = setup({ settings: { defaultThemeId: 'slate' } });
     await act(async () => { result.current.handleNewFile(); });
-    await waitFor(() => expect(result.current.content).toBe(makeStarter()));
+    await waitFor(() => expect(result.current.content).toBe(makeStarter('slate')));
+    expect(result.current.content).toMatch(/^---\n[\s\S]*\ntheme: slate\n[\s\S]*---\n/);
     expect(result.current.filePath).toBeNull();
     expect(result.current.isDirty).toBe(false);
     expect(ipc.stopWatching).toHaveBeenCalledTimes(1);
     expect(setCurrentSlideIndex).toHaveBeenCalledWith(0);
-    expect(theme.setActiveThemeId).toHaveBeenCalledWith('light');
-    expect(theme.setMissingThemeId).toHaveBeenCalledWith(null);
   });
 });
 
@@ -484,30 +475,16 @@ describe('useDocument: dirty guard', () => {
 describe('useDocument: external change', () => {
   it('reloads silently and shows the banner when clean', async () => {
     disk.set('/a.md', '# A\n');
-    const { result, theme } = setup();
+    const { result } = setup();
     await openViaDialog(result, '/a.md');
-    theme.syncThemeFromContent.mockClear();
     disk.set('/a.md', '# Edited elsewhere\n');
     await fireFileChanged();
     expect(result.current.content).toBe('# Edited elsewhere\n');
     expect(result.current.isDirty).toBe(false);
     expect(result.current.externalReloadBannerOpen).toBe(true);
     expect(result.current.externalChangeOpen).toBe(false);
-    expect(theme.syncThemeFromContent).toHaveBeenCalledWith('# Edited elsewhere\n');
     act(() => result.current.dismissExternalReloadBanner());
     expect(result.current.externalReloadBannerOpen).toBe(false);
-  });
-
-  it('skips the theme re-sync while a CLI --theme override is active', async () => {
-    disk.set('/a.md', '# A\n');
-    const { result, theme } = setup();
-    await openViaDialog(result, '/a.md');
-    theme.syncThemeFromContent.mockClear();
-    theme.isCliThemeActive.mockReturnValue(true);
-    disk.set('/a.md', '# B\n');
-    await fireFileChanged();
-    expect(result.current.content).toBe('# B\n');
-    expect(theme.syncThemeFromContent).not.toHaveBeenCalled();
   });
 
   it('ignores events that leave the bytes unchanged', async () => {

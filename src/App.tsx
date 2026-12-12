@@ -38,7 +38,7 @@ import { useOffscreenCapture } from './hooks/useOffscreenCapture';
 import { useExports } from './hooks/useExports';
 import { useThemeState } from './hooks/useThemeState';
 import { useSlideEditing } from './hooks/useSlideEditing';
-import { useDocument, useLastSessionRecord, type DocumentThemePort } from './hooks/useDocument';
+import { useDocument, useLastSessionRecord } from './hooks/useDocument';
 import { usePresentationSession } from './hooks/usePresentationSession';
 import { useFrontmatterEditing } from './hooks/useFrontmatterEditing';
 import { useWindowLifecycle } from './hooks/useWindowLifecycle';
@@ -101,19 +101,6 @@ export default function App() {
   } = useOffscreenCapture();
   const editorRef         = useRef<EditorHandle>(null);
 
-  // The document lifecycle drives theme state that is itself derived from the
-  // document (useThemeState below reads the content's frontmatter), so the
-  // theme operations reach useDocument through this stable port, which
-  // forwards to the latest useThemeState result. Only ever called from
-  // handlers and effects, by which time the ref is populated.
-  const themeApiRef = useRef<DocumentThemePort | null>(null);
-  const documentThemePort = useMemo<DocumentThemePort>(() => ({
-    syncThemeFromContent: (text) => themeApiRef.current?.syncThemeFromContent(text),
-    isCliThemeActive: () => themeApiRef.current?.isCliThemeActive() ?? false,
-    setActiveThemeId: (id) => themeApiRef.current?.setActiveThemeId(id),
-    setMissingThemeId: (id) => themeApiRef.current?.setMissingThemeId(id),
-  }), []);
-
   const {
     filePath,
     content,
@@ -136,7 +123,6 @@ export default function App() {
     ...doc
   } = useDocument({
     settings,
-    theme: documentThemePort,
     setCurrentSlideIndex,
     editorRef,
     coldPresent,
@@ -152,28 +138,18 @@ export default function App() {
 
   const {
     allThemes,
-    setActiveThemeId,
     missingThemeId,
-    setMissingThemeId,
+    dismissMissingTheme,
     installedRemoteIds,
     themeOverrides,
     baseTheme,
     activeTheme,
     reloadCustomThemes,
-    handleMissingThemeInstalled,
-    syncThemeFromContent,
-    cliThemeRef,
     applyCliTheme,
   } = useThemeState({
-    rawThemeOverrides: parsedFrontmatter.frontmatter.theme_overrides,
+    frontmatter: parsedFrontmatter.frontmatter,
     onWarn: setWarnMessage,
   });
-  themeApiRef.current = {
-    syncThemeFromContent,
-    isCliThemeActive: () => !!cliThemeRef.current,
-    setActiveThemeId,
-    setMissingThemeId,
-  };
 
   // Persisted panel layout and Focus Mode (collapses the side panels).
   const { focusMode, toggleFocusMode, defaultLayout, onLayoutChanged, thumbPanelRef, inspectorPanelRef } =
@@ -300,7 +276,7 @@ export default function App() {
   useAudienceBridge({ presentMode, presenterMode, safePresentIndex, safePresentStep, setPresentIndex, setPresentStep });
 
   const { handleThemeSelect, handleThemeChange, handleMetaChange, handleAspectRatioCycle } =
-    useFrontmatterEditing({ setContent, setIsDirty, setActiveThemeId });
+    useFrontmatterEditing({ setContent, setIsDirty });
 
   // Cold-start load (kova --present / --check / --import / --export); the
   // auto-enter for --present lives in usePresentationSession.
@@ -664,8 +640,8 @@ export default function App() {
         marpLoss={doc.marpLoss}
         onMarpLossDismiss={doc.dismissMarpLoss}
         missingThemeId={missingThemeId}
-        onMissingThemeInstalled={handleMissingThemeInstalled}
-        onMissingThemeDismiss={() => setMissingThemeId(null)}
+        onMissingThemeInstalled={reloadCustomThemes}
+        onMissingThemeDismiss={dismissMissingTheme}
         showWhatsNew={showWhatsNew}
         onWhatsNewOpen={() => {
           // /releases/latest always redirects to the newest published release —
