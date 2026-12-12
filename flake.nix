@@ -32,7 +32,7 @@
           pname = "kova-frontend";
           inherit version;
           src = ./.;
-          npmDepsHash = "sha256-Vf768kR86BT3P+6cZT+vkurg+xFpVh49kNPNMouNqZI=";
+          npmDepsHash = "sha256-RlZaKYyL4UGQMgkpj0HLUUUmCi5bcaRuAOaABsVZHaY=";
           installPhase = ''
             runHook preInstall
             cp -r dist "$out"
