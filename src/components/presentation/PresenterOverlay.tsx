@@ -35,7 +35,7 @@ export function PresenterOverlay({
   slides, currentIndex, currentStep,
   showNextSlide, showTimer, countdownMinutes = 0, notesFontSize, laserColor = '#ff2020', onNavigate, onExit,
 }: Props) {
-  const { aspectRatio } = useDeck();
+  const { aspect: aspectRatio } = useDeck();
   const t = useT();
   const slide     = slides[currentIndex];
   const nextSlide = slides[currentIndex + 1] ?? null;

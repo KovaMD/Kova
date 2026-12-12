@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import { exportToPptx } from '../pptx';
 import { DEFAULT_THEME } from '../../theme';
 import type { Slide, SlideElement } from '../../types';
+import { deckFor } from '../../../test/deckFor';
 
 // jsdom's Image never actually decodes pixel data, so `new Image().onload`
 // never fires — both getImageAspectRatio (exportPptx.ts) and pptxgenjs's own
@@ -47,7 +48,7 @@ function makeSlide(layout: Slide['layout'], elements: SlideElement[]): Slide {
 }
 
 async function exportSlide(slide: Slide) {
-  const res = await exportToPptx([slide], {}, DEFAULT_THEME, 'en');
+  const res = await exportToPptx(deckFor([slide], {}, DEFAULT_THEME));
   const zip = await JSZip.loadAsync(res.base64, { base64: true });
   const xml = await zip.file('ppt/slides/slide1.xml')!.async('string');
   return { res, xml };

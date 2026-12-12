@@ -5,6 +5,7 @@ import { exportToPptx } from '..';
 import { fitTableToArea } from '../fit';
 import { DEFAULT_THEME } from '../../../theme';
 import type { Slide, SlideElement } from '../../../types';
+import { deckFor } from '../../../../test/deckFor';
 
 // The live preview scales an overflowing table down to fit (OverflowPane's
 // zoom-to-fit). PptxGenJS in autoPage:false mode does no such thing — it emits
@@ -24,7 +25,7 @@ function makeSlide(elements: SlideElement[]): Slide {
 }
 
 async function slideXml(slide: Slide): Promise<{ xml: string; warnings: string[] }> {
-  const res = await exportToPptx([slide], {}, DEFAULT_THEME, 'en');
+  const res = await exportToPptx(deckFor([slide], {}, DEFAULT_THEME));
   const zip = await JSZip.loadAsync(res.base64, { base64: true });
   const xml = await zip.file('ppt/slides/slide1.xml')!.async('string');
   return { xml, warnings: res.warnings };

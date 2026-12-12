@@ -12,8 +12,9 @@ vi.mock('@tauri-apps/api/core', () => ({
   convertFileSrc: (p: string) => `asset://${p}`,
 }));
 
-const { useResolvedSlides } = await import('../useResolvedSlides');
+const { useBuildDeck } = await import('../useBuildDeck');
 import type { Slide } from '../../engine/types';
+import { DEFAULT_THEME } from '../../engine/theme';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -36,7 +37,7 @@ let root: Root;
 let latest: Slide[] | undefined;
 
 function Harness({ rawSlides, docDir }: { rawSlides: Slide[]; docDir: string }) {
-  latest = useResolvedSlides(rawSlides, docDir);
+  latest = useBuildDeck({ slides: rawSlides, frontmatter: {} }, DEFAULT_THEME, 'en', docDir).slides;
   return null;
 }
 
@@ -57,7 +58,7 @@ beforeEach(() => {
   latest = undefined;
 });
 
-describe('useResolvedSlides', () => {
+describe('useBuildDeck: local media', () => {
   it('fetches a referenced local image once and resolves its src to the data URL', async () => {
     render([makeSlide(0, 'pic.png')]);
     await flush();

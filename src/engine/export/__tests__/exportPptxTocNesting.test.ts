@@ -4,21 +4,16 @@ import JSZip from 'jszip';
 import { exportToPptx } from '../pptx';
 import { DEFAULT_THEME } from '../../theme';
 import { parseDocument } from '../../parser/markdownToSlides';
-import { buildTocEntries } from '../../toc';
+import { buildDeck } from '../../deck';
 
 // Nested `!toc` entries (issue #277): top-level bold, deeper levels indented
 // with no visible marker. pptxgenjs drops marL on unbulleted paragraphs, so
 // sub-entries carry an invisible no-break-space bullet to keep their indent.
 
 async function tocSlideXml(md: string, numbered = false): Promise<string> {
-  const { slides, frontmatter } = parseDocument(md);
-  // Export receives resolved slides in the app; fill the toc the same way.
-  const tocSlide = slides[0];
-  const entries = buildTocEntries(slides, tocSlide.index);
-  tocSlide.elements = tocSlide.elements.map((el) =>
-    el.type === 'toc' ? { ...el, entries, nested: entries.some((e) => e.depth) } : el);
   const theme = { ...DEFAULT_THEME, toc: { ...DEFAULT_THEME.toc, numbered } };
-  const res = await exportToPptx(slides, frontmatter, theme, 'en');
+  // buildDeck fills the TOC, exactly as the app does before exporting.
+  const res = await exportToPptx(buildDeck({ parsed: parseDocument(md), theme, locale: 'en' }));
   const zip = await JSZip.loadAsync(res.base64, { base64: true });
   return zip.file('ppt/slides/slide1.xml')!.async('string');
 }

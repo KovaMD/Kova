@@ -37,7 +37,7 @@ function renderPresenter(overrides: Partial<Props> = {}) {
     onExit: vi.fn(),
     ...overrides,
   };
-  return { props, ...renderWithProviders(<PresenterOverlay {...props} />, { deck: { theme: DEFAULT_THEME, aspectRatio: { w: 16, h: 9 } } }) };
+  return { props, ...renderWithProviders(<PresenterOverlay {...props} />, { deck: { theme: DEFAULT_THEME, aspect: { w: 16, h: 9 } } }) };
 }
 
 describe('PresenterOverlay smoke test', () => {

@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import { exportToPptx } from '../pptx';
 import { DEFAULT_THEME } from '../../theme';
 import { parseDocument } from '../../parser/markdownToSlides';
+import { deckFor } from '../../../test/deckFor';
 
 // PptxGenJS table cells can't hold shapes, so a `!progress` bar in a table
 // cell exports as a text meter instead of the block bar's rects. The bug it
@@ -11,7 +12,7 @@ import { parseDocument } from '../../parser/markdownToSlides';
 
 async function slideXml(md: string): Promise<string> {
   const { slides, frontmatter } = parseDocument(md);
-  const res = await exportToPptx(slides, frontmatter, DEFAULT_THEME, 'en');
+  const res = await exportToPptx(deckFor(slides, frontmatter, DEFAULT_THEME));
   const zip = await JSZip.loadAsync(res.base64, { base64: true });
   return zip.file('ppt/slides/slide1.xml')!.async('string');
 }

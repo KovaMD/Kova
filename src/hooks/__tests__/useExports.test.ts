@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import type { Frontmatter, Slide } from '../../engine/types';
+import type { Slide } from '../../engine/types';
 import type { Theme } from '../../engine/theme';
 import type { Translator } from '../../i18n';
 import type { OffscreenCaptureKind, UseOffscreenCaptureResult } from '../useOffscreenCapture';
@@ -36,13 +36,15 @@ vi.mock('../../engine/export/exportPdfNative', () => ({
 }));
 
 import { useExports, type UseExportsOptions } from '../useExports';
+import type { Deck } from '../../engine/deck';
 
 const slides = (n: number): Slide[] =>
   Array.from({ length: n }, (_, i) => ({ index: i, speakerNotes: '' } as unknown as Slide));
 
 const theme = { id: 'fake' } as unknown as Theme;
-const frontmatter = { title: 'Deck' } as Frontmatter;
 const aspectRatio = { w: 16, h: 9 };
+const deckOf = (visibleSlides: Slide[]): Deck =>
+  ({ slides: visibleSlides, visibleSlides, theme, meta: { title: 'Deck', author: '', date: '' }, aspect: aspectRatio });
 const t: Translator = (key, vars) => (vars ? `${key} ${JSON.stringify(vars)}` : key);
 const elements = [document.createElement('div')];
 
@@ -54,18 +56,15 @@ function fakeOffscreen(capturing: OffscreenCaptureKind | null = null) {
   };
 }
 
-function setup(overrides: Partial<UseExportsOptions> = {}) {
+function setup(overrides: Partial<UseExportsOptions> & { visibleSlides?: Slide[] } = {}) {
+  const { visibleSlides, ...rest } = overrides;
   const offscreen = overrides.offscreen ?? fakeOffscreen();
   const opts: UseExportsOptions = {
-    visibleSlides: slides(2),
-    frontmatter,
-    activeTheme: theme,
-    aspectRatio,
-    locale: 'en',
+    deck: deckOf(visibleSlides ?? slides(2)),
     filePath: '/docs/talk.md',
     contentRef: { current: '' },
     t,
-    ...overrides,
+    ...rest,
     offscreen,
   };
   const { result } = renderHook(() => useExports(opts));
@@ -91,7 +90,7 @@ describe('useExports: PPTX', () => {
     const { result } = setup();
     await act(() => result.current.exportPptx());
 
-    expect(engine.exportToPptx).toHaveBeenCalledWith(slides(2), frontmatter, theme, 'en');
+    expect(engine.exportToPptx).toHaveBeenCalledWith(deckOf(slides(2)));
     expect(dialog.save).toHaveBeenCalledWith({
       filters: [{ name: 'PowerPoint', extensions: ['pptx'] }],
       defaultPath: '/docs/talk.pptx',

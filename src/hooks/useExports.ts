@@ -5,8 +5,8 @@ import { exportToPptx } from '../engine/export/pptx';
 import { exportToPdf, printPresentation } from '../engine/export/exportPdf';
 import { exportPdfNative, buildInteractiveDocument, type PdfExportOpts } from '../engine/export/exportPdfNative';
 import { isLocalRelative } from '../engine/paths';
-import type { AspectRatio, Frontmatter, Slide } from '../engine/types';
-import type { Theme } from '../engine/theme';
+import type { Deck } from '../engine/deck';
+import type { Slide } from '../engine/types';
 import type { Translator } from '../i18n';
 import type { UseOffscreenCaptureResult } from './useOffscreenCapture';
 
@@ -17,13 +17,8 @@ export interface PdfExportOutcome {
 }
 
 export interface UseExportsOptions {
-  /** Deck to export: hidden slides already removed. */
-  visibleSlides: Slide[];
-  frontmatter: Frontmatter;
-  activeTheme: Theme;
-  aspectRatio: AspectRatio;
-  /** UI locale, passed to the PPTX exporter. */
-  locale: string;
+  /** The deck to export: its visibleSlides, theme, meta and aspect. */
+  deck: Deck;
   /** Path of the open document, or null for an unsaved one. */
   filePath: string | null;
   /** Live document source, read by Copy with Assets. */
@@ -61,17 +56,14 @@ export interface UseExportsResult {
  * PDF, HTML and Print render through the shared off-screen capture.
  */
 export function useExports({
-  visibleSlides,
-  frontmatter,
-  activeTheme,
-  aspectRatio,
-  locale,
+  deck,
   filePath,
   contentRef,
   t,
   offscreen,
 }: UseExportsOptions): UseExportsResult {
   const { capturing, runCapture } = offscreen;
+  const { visibleSlides, theme: activeTheme, aspect: aspectRatio } = deck;
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const dismissExportNotice = useCallback(() => setExportNotice(null), []);
 
@@ -79,7 +71,7 @@ export function useExports({
     if (visibleSlides.length === 0) return;
     setExportNotice(null);
     try {
-      const { base64, warnings } = await exportToPptx(visibleSlides, frontmatter, activeTheme, locale);
+      const { base64, warnings } = await exportToPptx(deck);
       const defaultPath = filePath
         ? filePath.replace(/\.(md|markdown)$/i, '.pptx')
         : 'presentation.pptx';
@@ -97,7 +89,7 @@ export function useExports({
       console.error('Export failed:', err);
       setExportNotice(t('app.pptxExportFailed', { error: String(err) }));
     }
-  }, [visibleSlides, frontmatter, activeTheme, filePath, locale, t]);
+  }, [deck, visibleSlides, filePath, t]);
 
   const runPdfExportCapture = useCallback((
     visSlides: Slide[],

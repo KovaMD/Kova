@@ -20,7 +20,7 @@ interface OffscreenDeckProps {
 export function OffscreenDeck({
   slides, setSlideRef, onSlideReady,
 }: OffscreenDeckProps) {
-  const { aspectRatio } = useDeck();
+  const { aspect: aspectRatio } = useDeck();
   const slideH = Math.round(SLIDE_W * aspectRatio.h / aspectRatio.w);
   return (
     <div

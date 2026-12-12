@@ -8,6 +8,9 @@ import { exportToPptx } from '../pptx';
 import { parseDocument } from '../../parser/markdownToSlides';
 import { BUILT_IN_THEMES, type Theme } from '../../theme';
 import { resolveActiveTheme } from '../../activeTheme';
+import { buildDeck } from '../../deck';
+
+const GOLDEN_NOW = new Date('2026-01-15T12:00:00Z');
 
 // Golden XML snapshot suite (refactor card P0-05). Characterises the current
 // PPTX export end to end: each fixture deck in ./fixtures is parsed exactly as
@@ -73,10 +76,13 @@ function partOrder(name: string): number {
 
 async function exportFixture(file: string) {
   const md = readFileSync(join(FIXTURE_DIR, file), 'utf8');
-  const { slides, frontmatter } = parseDocument(md);
-  const visible = slides.filter((s) => !s.hidden);
-  const theme = resolveTheme(frontmatter);
-  const res = await exportToPptx(visible, frontmatter, theme, 'en');
+  // The app's own pipeline: parse, resolve the Active theme, build the Deck
+  // (TOC filled, hidden slides dropped), export. A fixed `now` keeps the
+  // fallback date stable.
+  const parsed = parseDocument(md);
+  const theme = resolveTheme(parsed.frontmatter);
+  const deck = buildDeck({ parsed, theme, locale: 'en', now: GOLDEN_NOW });
+  const res = await exportToPptx(deck);
   const zip = await JSZip.loadAsync(res.base64, { base64: true });
   const names = Object.keys(zip.files).filter((n) => !zip.files[n].dir).sort();
   const pick = (re: RegExp) => names.filter((n) => re.test(n)).sort((a, b) => partOrder(a) - partOrder(b));
@@ -89,7 +95,7 @@ async function exportFixture(file: string) {
   for (const p of parts) xml[p] = normalise(await zip.file(p)!.async('string'));
   return {
     summary: {
-      layouts: visible.map((s) => s.layout),
+      layouts: deck.visibleSlides.map((s) => s.layout),
       warnings: res.warnings,
       entries: names,
     },

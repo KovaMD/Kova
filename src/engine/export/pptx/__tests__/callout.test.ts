@@ -5,6 +5,7 @@ import { exportToPptx } from '../index';
 import { DEFAULT_THEME, type Theme } from '../../../theme';
 import type { CalloutColors } from '../../../calloutColors';
 import type { Slide, SlideElement } from '../../../types';
+import { deckFor } from '../../../../test/deckFor';
 
 // Callout title/body colours in the PPTX export (issue #283) must match the
 // preview's CSS color-mix: default title = callout colour, body = text colour.
@@ -25,7 +26,7 @@ function themeWith(cc?: CalloutColors): Theme {
 }
 
 async function slideXml(slide: Slide, theme: Theme): Promise<string> {
-  const res = await exportToPptx([slide], {}, theme, 'en');
+  const res = await exportToPptx(deckFor([slide], {}, theme));
   const zip = await JSZip.loadAsync(res.base64, { base64: true });
   return zip.file('ppt/slides/slide1.xml')!.async('string');
 }

@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import { exportToPptx } from '..';
 import { DEFAULT_THEME } from '../../../theme';
 import type { ListItem, Slide, SlideElement } from '../../../types';
+import { deckFor } from '../../../../test/deckFor';
 
 // Progressive-reveal (`<!-- step -->`, issue #92) native PPTX click-animations.
 // Mirrors exportPptxColor.test.ts's JSZip-unzip helper style.
@@ -38,7 +39,7 @@ function makeSlide(elements: SlideElement[], extra: Partial<Slide> = {}): Slide 
 }
 
 async function slideXml(slide: Slide): Promise<string> {
-  const res = await exportToPptx([slide], {}, DEFAULT_THEME, 'en');
+  const res = await exportToPptx(deckFor([slide], {}, DEFAULT_THEME));
   const zip = await JSZip.loadAsync(res.base64, { base64: true });
   return zip.file('ppt/slides/slide1.xml')!.async('string');
 }

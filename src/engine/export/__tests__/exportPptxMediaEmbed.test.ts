@@ -5,6 +5,7 @@ import { exportToPptx } from '../pptx';
 import { DEFAULT_THEME } from '../../theme';
 import type { Slide, SlideElement } from '../../types';
 import type { AssetLoader } from '../../ports';
+import { deckFor } from '../../../test/deckFor';
 
 // Tiny valid-enough data URL so pptxgenjs accepts addMedia(type: 'video').
 const TINY_MP4 =
@@ -18,7 +19,7 @@ function makeSlide(layout: Slide['layout'], elements: SlideElement[]): Slide {
 }
 
 async function loadZip(slide: Slide): Promise<JSZip> {
-  const res = await exportToPptx([slide], {}, DEFAULT_THEME, 'en');
+  const res = await exportToPptx(deckFor([slide], {}, DEFAULT_THEME));
   return JSZip.loadAsync(res.base64, { base64: true });
 }
 
@@ -64,7 +65,7 @@ describe('exportPptx real media embeds (issue #219)', () => {
     const slide = makeSlide('media', [
       { type: 'video', label: 'Local', src: 'asset://localhost/clips/demo%20one.mp4' },
     ]);
-    const res = await exportToPptx([slide], {}, DEFAULT_THEME, 'en', assets);
+    const res = await exportToPptx(deckFor([slide], {}, DEFAULT_THEME), assets);
     expect(reads).toEqual(['/clips/demo one.mp4']);
     expect(res.warnings).toEqual([]);
     const zip = await JSZip.loadAsync(res.base64, { base64: true });

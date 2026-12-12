@@ -123,10 +123,7 @@ export function useColdExport({
   coldExport,
   filePath,
   mediaGate: { hasPendingLocalMedia, mediaWaitExpired },
-  visibleSlides,
-  frontmatter,
-  activeTheme,
-  locale,
+  deck,
   pdfPageSize,
   runPdfExportCapture,
   runHtmlExportCapture,
@@ -138,13 +135,10 @@ export function useColdExport({
     coldExportFiredRef.current = true;
     void runColdExport(coldExport, {
       filePath,
-      visibleSlides,
-      frontmatter,
-      activeTheme,
-      locale,
+      deck,
       pdfPageSize,
       runPdfExportCapture,
       runHtmlExportCapture,
     });
-  }, [coldExport, filePath, visibleSlides, hasPendingLocalMedia, mediaWaitExpired, frontmatter, activeTheme, locale, pdfPageSize, runPdfExportCapture, runHtmlExportCapture]);
+  }, [coldExport, filePath, deck, hasPendingLocalMedia, mediaWaitExpired, pdfPageSize, runPdfExportCapture, runHtmlExportCapture]);
 }

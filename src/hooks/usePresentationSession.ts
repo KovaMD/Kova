@@ -11,8 +11,7 @@ import {
   sendPresentInit,
 } from '../platform/audienceWindow';
 import { pickExternalMonitor } from '../engine/pickExternalMonitor';
-import type { AspectRatio, Slide } from '../engine/types';
-import type { Theme } from '../engine/theme';
+import type { Deck } from '../engine/deck';
 import type { AppSettings } from '../store/settings';
 import type { Translator } from '../i18n';
 import type { PresentInitPayload } from '../AudienceApp';
@@ -48,10 +47,11 @@ export type PresentationSettings = Pick<
 >;
 
 export interface UsePresentationSessionOptions {
-  /** The full editor deck (hidden slides included). */
-  slides: Slide[];
-  /** Deck to present: hidden slides removed, entries reference-equal to `slides`. */
-  visibleSlides: Slide[];
+  /**
+   * The deck. Its `visibleSlides` are presented; their entries are
+   * reference-equal to `slides`, so index translation uses indexOf.
+   */
+  deck: Deck;
   /** Clamped editor slide index, for "present from current". */
   safeSlideIndex: number;
   /** Clamped presented slide index, where the editor lands on exit. */
@@ -59,11 +59,6 @@ export interface UsePresentationSessionOptions {
   setCurrentSlideIndex: (index: number) => void;
   setPresentIndex: (index: number) => void;
   setPresentStep: (step: number) => void;
-  activeTheme: Theme;
-  aspectRatio: AspectRatio;
-  docTitle: string;
-  docAuthor: string;
-  docDate: string;
   settings: PresentationSettings;
   /** Session started via `kova --present`: ending the presentation quits. */
   coldPresent: boolean;
@@ -93,24 +88,19 @@ export interface UsePresentationSessionResult {
  * lock, and the cold-start (`kova --present`) auto-enter.
  */
 export function usePresentationSession({
-  slides,
-  visibleSlides,
+  deck,
   safeSlideIndex,
   safePresentIndex,
   setCurrentSlideIndex,
   setPresentIndex,
   setPresentStep,
-  activeTheme,
-  aspectRatio,
-  docTitle,
-  docAuthor,
-  docDate,
   settings,
   coldPresent,
   filePath,
   onWarn,
   t,
 }: UsePresentationSessionOptions): UsePresentationSessionResult {
+  const { slides, visibleSlides } = deck;
   const [presentMode, setPresentMode] = useState(false);
   const [presenterMode, setPresenterMode] = useState(false);
 
@@ -210,16 +200,7 @@ export function usePresentationSession({
     if (mode === 'dual' || mode === 'mirror') {
 
       if (external) {
-        const initPayload: PresentInitPayload = {
-          slides: visibleSlides,
-          theme: activeTheme,
-          index: startIndex,
-          step: 0,
-          aspectRatio,
-          docTitle,
-          docAuthor,
-          docDate,
-        };
+        const initPayload: PresentInitPayload = { deck, index: startIndex, step: 0 };
 
         // Close any stale audience window from a previous failed session to
         // prevent a name collision that would silence window creation errors.
@@ -306,11 +287,11 @@ export function usePresentationSession({
 
     setPresentMode(true);
     await bestEffort(getCurrentWindow().setFullscreen(true), 'setFullscreen');
-  }, [slides, visibleSlides, safeSlideIndex, activeTheme, aspectRatio, docTitle, docAuthor, docDate, settings.presentationMode, settings.presenterWindowed, settings.presenterAlwaysOnTop, endSession, stopAlwaysOnTopReassert, setPresentIndex, setPresentStep]);
+  }, [deck, slides, visibleSlides, safeSlideIndex, settings.presentationMode, settings.presenterWindowed, settings.presenterAlwaysOnTop, endSession, stopAlwaysOnTopReassert, setPresentIndex, setPresentStep]);
 
   // Cold-start present: enter presentation exactly once, as soon as the file
   // content has been applied (filePath set in the same batch as content).
-  // Slide count is synchronous with content — useResolvedSlides only swaps
+  // Slide count is synchronous with content — the deck build only swaps
   // media srcs asynchronously — so an empty visibleSlides here is a genuinely
   // empty deck, not a deck that hasn't resolved yet. The window is hidden
   // until this point (lib.rs setup skips show() for CLI actions); show it

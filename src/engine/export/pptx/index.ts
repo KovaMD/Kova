@@ -1,8 +1,8 @@
 import { enginePorts, type AssetLoader } from '../../ports';
-import type { Slide, Frontmatter } from '../../types';
-import { parseAspectRatio } from '../../types';
+import type { Slide } from '../../types';
 import type { Theme } from '../../theme';
-import { resolveDeckMeta, resolveSlideFrame } from '../../render/slideModel';
+import type { Deck } from '../../deck';
+import { resolveSlideFrame } from '../../render/slideModel';
 import type { DeckMeta, SlideFrame } from '../../render/slideModel';
 import type { PptxSlide } from './pptxTypes';
 import { cssColorToHex, hex } from './colour';
@@ -18,21 +18,18 @@ import { renderLayout } from './layouts';
 
 export interface ExportResult { base64: string; warnings: string[] }
 
+/** Export a Deck's visible slides, with its theme, meta and aspect ratio. */
 export async function exportToPptx(
-  slides: Slide[],
-  frontmatter: Frontmatter,
-  theme: Theme,
-  locale: string,
+  deck: Deck,
   assets: AssetLoader = enginePorts().assets,
 ): Promise<ExportResult> {
+  const { visibleSlides: slides, theme, meta: deckMeta, aspect: ratio } = deck;
   // Lazy-loaded: pptxgenjs is only needed once a PPTX export is actually
   // triggered, and shouldn't add weight to the app's initial bundle.
   const { default: PptxGenJS } = await import('pptxgenjs');
   const pres = new PptxGenJS();
-  // Same ratio parsing as the preview, PDF and presenter, so every output
-  // agrees. Width is fixed at W=10", height follows the ratio: 16:9 → 5.625",
-  // 4:3 → 7.5", 16:10 → 6.25".
-  const ratio = parseAspectRatio(frontmatter.aspect_ratio as string | undefined);
+  // The deck's ratio, as in the preview, PDF and presenter. Width is fixed at
+  // W=10", height follows the ratio: 16:9 → 5.625", 4:3 → 7.5", 16:10 → 6.25".
   const H = (W * ratio.h) / ratio.w;
   // LAYOUT_16x9 = 10" × 5.625" and LAYOUT_4x3 = 10" × 7.5" match W=10 above.
   // LAYOUT_WIDE is 13.33" × 7.5" — using that with W=10 would misplace everything.
@@ -46,7 +43,6 @@ export async function exportToPptx(
     pres.layout = 'LAYOUT_16x9';
   }
 
-  const deckMeta = resolveDeckMeta(frontmatter, slides, locale);
   const warnings: string[] = [];
 
   const { logoDataUrl, logoAr } = await resolveThemeLogo(theme, assets);

@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import { exportToPptx } from '../pptx';
 import { DEFAULT_THEME } from '../../theme';
 import type { Slide, SlideElement } from '../../types';
+import { deckFor } from '../../../test/deckFor';
 
 // Per-slide text colour / invert must thread through to the body runs of every
 // content layout in the PPTX export (regression guard for issue #143 review:
@@ -32,7 +33,7 @@ function makeSlide(layout: Slide['layout'], elements: SlideElement[], extra: Par
 }
 
 async function slideXml(slide: Slide): Promise<string> {
-  const res = await exportToPptx([slide], {}, DEFAULT_THEME, 'en');
+  const res = await exportToPptx(deckFor([slide], {}, DEFAULT_THEME));
   const zip = await JSZip.loadAsync(res.base64, { base64: true });
   const xml = await zip.file('ppt/slides/slide1.xml')!.async('string');
   return xml;

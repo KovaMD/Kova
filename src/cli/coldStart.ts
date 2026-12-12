@@ -36,7 +36,8 @@ import {
   type Theme,
   type ThemeLibrary,
 } from '../engine/theme';
-import type { Frontmatter, ListItem, Slide } from '../engine/types';
+import type { ListItem, Slide } from '../engine/types';
+import type { Deck } from '../engine/deck';
 import type { PdfExportOpts } from '../engine/export/pdfLayout';
 import type { PdfExportOutcome } from '../hooks/useExports';
 import type { PendingCli, CliThemeArg, PendingImport, PendingExport } from '../types/cli';
@@ -271,7 +272,7 @@ export async function runColdLoad(cli: PendingCli | null, ports: ColdLoadPorts):
   }
 }
 
-// useResolvedSlides swaps local media srcs from a placeholder (used while the
+// The deck build (useBuildDeck) swaps local media srcs from a placeholder (used while the
 // async read_file_b64 load is in flight) to data: URLs once loaded. The
 // placeholder is convertFileSrc's asset:// URL on macOS/Linux, but Windows'
 // WebView2 can't load custom schemes directly, so Tauri rewrites it there to
@@ -300,10 +301,8 @@ export function hasPendingLocalMedia(visibleSlides: readonly Slide[]): boolean {
 /** The loaded deck and export paths runColdExport writes from. */
 export interface ColdExportContext {
   filePath: string;
-  visibleSlides: Slide[];
-  frontmatter: Frontmatter;
-  activeTheme: Theme;
-  locale: string;
+  /** The loaded deck; its visibleSlides are exported. */
+  deck: Deck;
   /** Settings paper size, used when --paper was not given. */
   pdfPageSize: 'a4' | 'letter' | 'slide';
   runPdfExportCapture: (visSlides: Slide[], savePath: string, opts: PdfExportOpts) => Promise<PdfExportOutcome>;
@@ -319,7 +318,8 @@ export interface ColdExportContext {
 // capture as the Export → HTML button. The empty-deck exit is requested
 // synchronously, before the returned promise settles.
 export function runColdExport(exp: PendingExport, ctx: ColdExportContext): Promise<void> {
-  const { filePath, visibleSlides } = ctx;
+  const { filePath, deck } = ctx;
+  const { visibleSlides } = deck;
   if (visibleSlides.length === 0) {
     void bestEffort(cliExit(1, `'${filePath}' contains no visible slides`), 'cliExit');
     return Promise.resolve();
@@ -334,7 +334,7 @@ export function runColdExport(exp: PendingExport, ctx: ColdExportContext): Promi
   return (async () => {
     try {
       if (exp.format === 'pptx') {
-        const { base64, warnings } = await exportToPptx(visibleSlides, ctx.frontmatter, ctx.activeTheme, ctx.locale);
+        const { base64, warnings } = await exportToPptx(deck);
         await writeFileBytes(exp.output, base64);
         const lines = [`wrote '${exp.output}'`, ...warnings.map((w) => `warning: ${w}`)];
         await finish(lines.join('\n'));

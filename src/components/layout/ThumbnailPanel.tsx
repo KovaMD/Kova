@@ -30,7 +30,7 @@ const LAZY_MARGIN = '600px 0px';
 
 export function ThumbnailPanel({ slides, currentIndex, onSelect, onReorder, onReorderMultiple, onDuplicate, onNewSlide, onToggleHidden, onToggleTodo, onSetBackground, onClearBackground, onDelete, onDeleteMultiple }: Props) {
   const t = useT();
-  const { aspectRatio } = useDeck();
+  const { aspect: aspectRatio } = useDeck();
   const slideH = Math.round(SLIDE_W * aspectRatio.h / aspectRatio.w);
 
   // Observe the outer panel div (no overflow) so a scrollbar appearing in the

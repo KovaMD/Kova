@@ -81,7 +81,7 @@ function frameOf(container: HTMLElement) {
   };
 }
 
-const docMeta = { docTitle: 'T|itle', docAuthor: 'Ada', docDate: '2026-01-02' };
+const docMeta = { meta: { title: 'T|itle', author: 'Ada', date: '2026-01-02' } };
 
 describe('SlideRenderer chrome (characterisation)', () => {
   it('renders header segments split on the template |, never on the doc title', () => {
