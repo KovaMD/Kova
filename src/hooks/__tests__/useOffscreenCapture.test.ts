@@ -158,3 +158,31 @@ describe('useOffscreenCapture', () => {
     expect(result.current.context).toBe(null);
   });
 });
+
+describe('useOffscreenCapture: prepare', () => {
+  it('runs prepare before mounting the slides, and reports capturing meanwhile', async () => {
+    const { result } = renderHook(() => useOffscreenCapture());
+    let finishPrepare!: () => void;
+    const prepare = vi.fn(() => new Promise<void>((resolve) => { finishPrepare = resolve; }));
+    let promise!: Promise<number>;
+    act(() => { promise = result.current.runCapture(slides(1), async (els) => els.length, 'print', prepare); });
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(result.current.context).toBe(null);
+    expect(result.current.capturing).toBe('print');
+
+    await act(async () => { finishPrepare(); });
+    expect(result.current.context?.slides).toHaveLength(1);
+
+    act(() => { result.current.setSlideRef(0, el('a')); result.current.onSlideReady(); });
+    await act(async () => { vi.runAllTimers(); });
+    await expect(promise).resolves.toBe(1);
+    expect(result.current.capturing).toBe(null);
+  });
+
+  it('still mounts the slides when prepare fails', async () => {
+    const { result } = renderHook(() => useOffscreenCapture());
+    act(() => { void result.current.runCapture(slides(1), async () => 0, 'export', () => Promise.reject(new Error('x'))); });
+    await act(async () => {});
+    expect(result.current.context?.slides).toHaveLength(1);
+  });
+});

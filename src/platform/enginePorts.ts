@@ -8,6 +8,7 @@ import { check } from '@tauri-apps/plugin-updater';
 import * as ipc from './ipc';
 import { installEnginePorts, type EnginePorts } from '../engine/ports';
 import type { ToAssetUrl } from '../engine/resolveMediaPath';
+import { diagramEnginePort } from './diagramEngine';
 
 export const tauriEnginePorts: EnginePorts = {
   assets: {
@@ -29,6 +30,7 @@ export const tauriEnginePorts: EnginePorts = {
     canSelfUpdate: () => ipc.canSelfUpdate(),
     restartApp: () => ipc.restartApp(),
   },
+  diagramEngine: diagramEnginePort,
 };
 
 /** Synchronous path → webview URL conversion, injected into resolveImageSrc. */

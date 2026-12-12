@@ -19,15 +19,17 @@ export interface UseOffscreenCaptureResult {
   /** Kind of the in-flight capture, or null when idle. */
   capturing: OffscreenCaptureKind | null;
   /**
-   * Mounts `slides` off-screen, waits for every slide to signal ready, then
-   * runs `capture` against the rendered elements (in slide order) and
-   * resolves with its result. Rejects (always with an Error) if `capture`
-   * throws. Off-screen state is cleared either way.
+   * Runs `prepare` (if given) first, then mounts `slides` off-screen, waits
+   * for every slide to signal ready, runs `capture` against the rendered
+   * elements (in slide order) and resolves with its result. Rejects (always
+   * with an Error) if `capture` throws. Off-screen state is cleared either way.
+   * `capturing` is set from the start, including while preparing.
    */
   runCapture: <T>(
     slides: Slide[],
     capture: (elements: HTMLElement[]) => Promise<T>,
     kind?: OffscreenCaptureKind,
+    prepare?: () => Promise<void>,
   ) => Promise<T>;
   /** Stable callback: one call per slide once its diagrams have rendered. */
   onSlideReady: () => void;
@@ -42,6 +44,8 @@ export interface UseOffscreenCaptureResult {
  */
 export function useOffscreenCapture(): UseOffscreenCaptureResult {
   const [context, setContext] = useState<OffscreenCaptureContext | null>(null);
+  // Set while `prepare` runs, before the slides are mounted.
+  const [preparing, setPreparing] = useState<OffscreenCaptureKind | null>(null);
   const slideRefs  = useRef<Map<number, HTMLElement>>(new Map());
   const runnerRef  = useRef<(() => Promise<void>) | null>(null);
   const readyCount = useRef(0);
@@ -70,6 +74,7 @@ export function useOffscreenCapture(): UseOffscreenCaptureResult {
     slides: Slide[],
     capture: (elements: HTMLElement[]) => Promise<T>,
     kind: OffscreenCaptureKind = 'export',
+    prepare?: () => Promise<void>,
   ): Promise<T> => {
     slideRefs.current.clear();
     readyCount.current = 0;
@@ -90,13 +95,16 @@ export function useOffscreenCapture(): UseOffscreenCaptureResult {
           runnerRef.current = null;
         }
       };
-      setContext({ slides, kind });
+      const mount = () => { setPreparing(null); setContext({ slides, kind }); };
+      if (!prepare) { mount(); return; }
+      setPreparing(kind);
+      prepare().then(mount, mount);
     });
   }, []);
 
   return {
     context,
-    capturing: context?.kind ?? null,
+    capturing: context?.kind ?? preparing,
     runCapture,
     onSlideReady,
     setSlideRef,

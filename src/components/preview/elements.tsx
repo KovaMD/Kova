@@ -9,11 +9,10 @@ import { bestEffort } from '../../platform/bestEffort';
 import type { SlideElement, ListItem } from '../../engine/types';
 import { progressBarInnerHtml } from '../../engine/progressBar';
 import { youtubeThumb } from '../../engine/media/youtube';
-import { mermaidSvgCache } from '../../engine/export/mermaidSvgCache';
-import { buildMermaidRenderSource } from '../../engine/export/mermaidSource';
-import { cachedMermaidRender, getCachedMermaidSvg } from '../../engine/export/mermaidRenderQueue';
 import { fitMermaidViewBox } from '../../engine/export/mermaidViewBox';
-import { getDiagramRenderer, subscribeDiagramRenderer } from '../../engine/export/diagramRenderer';
+import { diagrams, inlineSvg, type DiagramOutcome } from '../../engine/diagrams';
+import type { Theme } from '../../engine/theme';
+import { useDeck } from './DeckContext';
 import { useT } from '../../i18n';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { SlideCtx } from './slideContext';
@@ -467,101 +466,63 @@ export function MathBlock({ value, display, caption, step }: { value: string; di
 
 // ── Mermaid diagram ───────────────────────────────────────────────────────────
 
+/**
+ * A diagram's rendered outcome for the deck's theme and the current Diagram
+ * engine, from the Diagram renderer. A diagram already rendered (by another
+ * view, or by an export's prepare step) is there on the very first render.
+ * Otherwise it renders and re-renders this component when done; an outcome
+ * for an older source or theme is never shown.
+ */
+function useDiagram(source: string, theme: Theme, id: string): DiagramOutcome | undefined {
+  const engine = useSyncExternalStore(diagrams.engine.subscribe, diagrams.engine.current);
+  const [late, setLate] = useState<{ source: string; theme: Theme; engine: string; outcome: DiagramOutcome } | null>(null);
+  const cached = useMemo(
+    () => diagrams.peek(source, theme, id),
+    // `late` and `engine` change what the cache holds for these inputs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [source, theme, id, engine, late],
+  );
+  useEffect(() => {
+    if (cached) return;
+    let cancelled = false;
+    void diagrams.render(source, theme, id).then((outcome) => {
+      if (!cancelled) setLate({ source, theme, engine, outcome });
+    });
+    return () => { cancelled = true; };
+  }, [cached, source, theme, id, engine]);
+  if (cached) return cached;
+  return late && late.source === source && late.theme === theme && late.engine === engine ? late.outcome : undefined;
+}
+
 export function MermaidDiagram({ value, caption }: { value: string; caption?: string }) {
-  const { mermaidInit, onDiagramReady } = useContext(SlideCtx);
-  const diagramRenderer = useSyncExternalStore(subscribeDiagramRenderer, getDiagramRenderer);
+  const { onDiagramReady } = useContext(SlideCtx);
+  const { theme } = useDeck();
   const onDiagramReadyRef = useRef(onDiagramReady);
   useEffect(() => { onDiagramReadyRef.current = onDiagramReady; });
-  const rawId  = useId();
-  const baseId = `mermaid-${rawId.replace(/[^a-zA-Z0-9]/g, '')}`;
-  // mermaid.render rejects a second call with the same id because it tries to
-  // reuse a DOM node from the previous render. A counter forces a fresh id.
-  const counter = useRef(0);
-  const [svg, setSvg] = useState('');
-  const [mermaidError, setMermaidError] = useState('');
+  const rawId = useId();
+  const outcome = useDiagram(value, theme, `mermaid-${rawId.replace(/[^a-zA-Z0-9]/g, '')}`);
+  const svg = outcome && 'svg' in outcome ? inlineSvg(outcome.svg) : '';
+  const error = outcome && 'error' in outcome
+    ? outcome.error.replace(/^.*?error:?\s*/i, '').slice(0, 120) || 'Diagram error'
+    : '';
   const containerRef = useRef<HTMLDivElement>(null);
-  // Stores the signalReady fn to call after the SVG DOM commit. Using a ref
-  // lets useLayoutEffect (which fires post-commit) consume it safely even if
-  // the effect cleanup has already run (cleanup nulls it to prevent double-fire).
-  const pendingSignalRef = useRef<(() => void) | null>(null);
 
-  // Once Mermaid has rendered, fit the viewBox to what was actually drawn (see
-  // fitMermaidViewBox), then fire the deferred signalReady so export runners see
-  // the SVG in the DOM before they call cloneNode / html-to-image capture.
+  // Once the diagram (or its error) is in the DOM, fit the viewBox to what was
+  // actually drawn (see fitMermaidViewBox), then tell the slide it is ready, so
+  // an export never captures a placeholder. Only an outcome for the current
+  // source and theme ever gets here.
+  // Once per mount: a slide counts its diagrams' signals, and StrictMode's
+  // dev-only double effect run must not count one diagram twice (refs survive
+  // that re-run).
+  const signalledRef = useRef(false);
   useLayoutEffect(() => {
+    if (!outcome) return;
     const svgEl = containerRef.current?.querySelector('svg');
     if (svgEl) fitMermaidViewBox(svgEl);
-    const fn = pendingSignalRef.current;
-    if (fn) { pendingSignalRef.current = null; fn(); }
-  }, [svg]);
-
-  useEffect(() => {
-    let cancelled = false;
-    let signalled = false;
-    const signalReady = () => {
-      if (!signalled) { signalled = true; onDiagramReadyRef.current?.(); }
-    };
-    setSvg('');
-    setMermaidError('');
-    // Enforce Mermaid security policy, then prepend theme init only when the
-    // diagram has no leading Mermaid config.
-    const src = buildMermaidRenderSource(value, mermaidInit);
-    const renderId = `${baseId}-${++counter.current}`;
-    const apply = (out: string) => {
-      // Cache raw SVG for the PPTX exporter before rewriting dimensions.
-      mermaidSvgCache.set(value, out);
-      // Only rewrite attributes on the <svg> opening tag to avoid
-      // accidentally mutating inner element attributes (e.g. legend rects).
-      const scaled = out.replace(/<svg\b([^>]*)>/i, (_m, attrs: string) => {
-        let a = attrs
-          .replace(/\bwidth="[^"]*"/, 'width="100%"')
-          .replace(/\bheight="[^"]*"/, 'height="100%"')
-          .replace(/\bstyle="[^"]*max-width[^"]*"/, '');
-        if (!/preserveAspectRatio/.test(a)) a += ' preserveAspectRatio="xMidYMid meet"';
-        return `<svg${a}>`;
-      });
-      setSvg(scaled);
-      // Defer signalReady to useLayoutEffect so the export runner sees the
-      // SVG in the DOM before it calls cloneNode/toPng.
-      pendingSignalRef.current = signalReady;
-    };
-    // Already rendered elsewhere (another thumbnail, the main preview, a
-    // presenter window) with the same source and theme: reuse it in this same
-    // commit rather than paying for another mermaid.render().
-    const cached = getCachedMermaidSvg(src, renderId);
-    if (cached !== undefined) {
-      apply(cached);
-      return () => {
-        cancelled = true;
-        pendingSignalRef.current = null;
-        signalReady();
-      };
-    }
-    cachedMermaidRender(renderId, src)
-      .then((out) => { if (!cancelled) apply(out); })
-      .catch((err: unknown) => {
-        if (!cancelled) {
-          const raw = err instanceof Error ? err.message : String(err);
-          setMermaidError(raw.replace(/^.*?error:?\s*/i, '').slice(0, 120) || 'Diagram error');
-          signalReady();
-        }
-      });
-    // A render cancelled mid-flight (e.g. StrictMode's dev-only discard of the
-    // first of two mounts, or a theme change during export) only counts as
-    // "ready" if a previously-rendered SVG for this exact source is already
-    // cached — that's what the belt-and-suspenders fallback in
-    // exportPdfNative.ts's injectMermaidFallbacks would inject. Otherwise this
-    // is the diagram's first-ever render, nothing is cached yet, and signalling
-    // ready here would let an export snapshot the DOM before the replacement
-    // render (already in flight) has a chance to actually commit an SVG —
-    // the replacement render's own completion (or SlideRenderer's timeout
-    // fallback) is what will signal readiness instead.
-    return () => {
-      cancelled = true;
-      pendingSignalRef.current = null;
-      if (mermaidSvgCache.get(value)) signalReady();
-    };
-  }, [baseId, value, mermaidInit, diagramRenderer]);
+    if (signalledRef.current) return;
+    signalledRef.current = true;
+    onDiagramReadyRef.current?.();
+  }, [outcome]);
 
   if (!svg) {
     return (
@@ -571,10 +532,10 @@ export function MermaidDiagram({ value, caption }: { value: string; caption?: st
           style={{
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             flex: 1, minHeight: 0, fontSize: 'clamp(7px, 1.5cqi, 12px)',
-            color: mermaidError ? 'var(--sl-text)' : 'var(--sl-accent)', opacity: 0.7,
+            color: error ? 'var(--sl-text)' : 'var(--sl-accent)', opacity: 0.7,
           }}
         >
-          {mermaidError ? `⚠ ${mermaidError}` : '◇ Diagram'}
+          {error ? `⚠ ${error}` : '◇ Diagram'}
         </div>
         {caption && <div className="sl-caption">{caption}</div>}
       </>

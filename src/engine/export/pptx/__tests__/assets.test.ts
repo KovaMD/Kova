@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import type { AssetLoader } from '../../../ports';
 import { DEFAULT_THEME, type Theme } from '../../../theme';
 import type { Slide, SlideElement } from '../../../types';
-import { mermaidSvgCache } from '../../mermaidSvgCache';
-import { svgToPngDataUrl } from '../../svgToPng';
+import { diagrams } from '../../../diagrams';
 import {
   assetUrlToDataUrl,
   fetchUrlToDataUrl,
@@ -15,9 +14,6 @@ import {
   videoUrlToDataUrl,
 } from '../assets';
 
-// jsdom has no canvas, so the SVG -> PNG step is replaced; the Mermaid cache
-// lookup and the element substitution around it are what these tests cover.
-vi.mock('../../svgToPng', () => ({ svgToPngDataUrl: vi.fn() }));
 
 // jsdom's Image never decodes, so onload would never fire. Load synchronously
 // with a fixed 2:1 size so measured aspect ratios are predictable.
@@ -163,8 +159,6 @@ describe('resolveThemeLogo', () => {
 });
 
 describe('resolveSlideImages', () => {
-  beforeEach(() => { vi.mocked(svgToPngDataUrl).mockReset(); });
-
   it('resolves image, video and background sources through the loader', async () => {
     const { assets } = fakeLoader(
       { '/i.png': 'SU1H', '/v.mov': 'TU9W', '/bg.jpg': 'Qkc=' },
@@ -194,10 +188,12 @@ describe('resolveSlideImages', () => {
   it('swaps a cached Mermaid diagram for an image, carrying step and caption', async () => {
     const { assets } = fakeLoader();
     const source = 'graph LR; assets-test-a-->b';
-    mermaidSvgCache.set(source, '<svg/>');
-    vi.mocked(svgToPngDataUrl).mockResolvedValue({ dataUrl: 'data:image/png;base64,TUVS', aspectRatio: 1.5 });
+    // jsdom has no canvas; the Diagram renderer is covered in engine/diagrams.
+    const toPng = vi.spyOn(diagrams, 'toPng').mockResolvedValue({ dataUrl: 'data:image/png;base64,TUVS', aspectRatio: 1.5 });
     const el = { type: 'mermaid', value: source, caption: 'Flow', step: 2 } as SlideElement;
     const [out] = await resolveSlideImages([makeSlide([el])], DEFAULT_THEME, [], assets);
+    expect(toPng).toHaveBeenCalledWith(source, DEFAULT_THEME, DEFAULT_THEME.colors.background);
+    toPng.mockRestore();
     expect(out.elements[0]).toEqual({
       type: 'image', src: 'data:image/png;base64,TUVS', alt: 'Diagram', title: '1.5', caption: 'Flow', step: 2,
     });
@@ -206,11 +202,11 @@ describe('resolveSlideImages', () => {
   it('warns and keeps the Mermaid element when rendering fails', async () => {
     const { assets } = fakeLoader();
     const source = 'graph LR; assets-test-c-->d';
-    mermaidSvgCache.set(source, '<svg/>');
-    vi.mocked(svgToPngDataUrl).mockRejectedValue(new Error('no canvas'));
+    const toPng = vi.spyOn(diagrams, 'toPng').mockResolvedValue(null);
     const el = { type: 'mermaid', value: source } as SlideElement;
     const warnings: string[] = [];
     const [out] = await resolveSlideImages([makeSlide([el])], DEFAULT_THEME, warnings, assets);
+    toPng.mockRestore();
     expect(out.elements[0]).toBe(el);
     expect(warnings).toEqual(['Mermaid diagram could not be rendered and was skipped (slide: "T")']);
   });

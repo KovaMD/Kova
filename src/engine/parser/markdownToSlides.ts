@@ -33,8 +33,7 @@ const processor = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
 // Positional (not content-hash) comparison: a slide insertion/deletion shifts
 // every later index out of alignment and is a deliberate, accepted miss —
 // simpler and bounded (one prior array, no growing cache) at the cost of not
-// optimising that less-common edit. Module-level cache mirrors the existing
-// mermaidSvgCache pattern elsewhere in this codebase.
+// optimising that less-common edit. Held at module level.
 let prevRawSlides: string[] = [];
 let prevParsedSlides: Slide[] = [];
 // A !let on slide 1 can change a sheet on slide 7, so an unchanged slide is

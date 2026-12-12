@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import mermaid from 'mermaid';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { bestEffort } from '../../platform/bestEffort';
 import type { Slide } from '../../engine/types';
@@ -8,15 +7,8 @@ import { useDeck } from './DeckContext';
 import { resolveSlideFrame } from '../../engine/render/slideModel';
 import { getSlideStepValues } from '../../engine/layout/steps';
 import './SlideRenderer.css';
-import { buildExportMermaidInit } from '../../engine/export/mermaidExportTheme';
 import { SlideCtx, type SlideCtxValue } from './slideContext';
 import { SlideLayout } from './layouts';
-
-mermaid.initialize({ startOnLoad: false, theme: 'base', securityLevel: 'strict' });
-
-// Longer than queuedMermaidRender's own per-diagram timeout (mermaidRenderQueue.ts)
-// so a diagram still genuinely in flight gets its full chance to finish first.
-const MERMAID_READY_TIMEOUT_MS = 20_000;
 
 // Header/footer text. A `|` in the *theme template* splits it into left | center | right
 // parts (issue #30); the slide model pre-splits the template before variable resolution
@@ -93,19 +85,9 @@ export function SlideRenderer({ slide, slideNumber, totalSlides, scale = 1, isTh
   useEffect(() => {
     if (onAllDiagramsReady && mermaidCount === 0) signalAllDiagramsReady();
   }, [onAllDiagramsReady, mermaidCount, signalAllDiagramsReady]);
-  // Bounded wait: a diagram whose render is cancelled before it ever caches an
-  // SVG (see MermaidDiagram's cleanup) doesn't advance the ready count, and
-  // relies on a later render of the same diagram to finish and signal instead
-  // — if that never happens (e.g. a broken diagram whose replacement render
-  // also keeps getting cancelled), this slide would otherwise block the export
-  // forever. Force readiness after a timeout comfortably longer than
-  // queuedMermaidRender's own per-diagram timeout, so a diagram that's still
-  // genuinely in flight gets its full chance to finish first.
-  useEffect(() => {
-    if (!onAllDiagramsReady || mermaidCount === 0) return;
-    const timer = setTimeout(signalAllDiagramsReady, MERMAID_READY_TIMEOUT_MS);
-    return () => clearTimeout(timer);
-  }, [onAllDiagramsReady, mermaidCount, signalAllDiagramsReady]);
+  // No timer needed: every diagram reaches an outcome (an SVG or an error)
+  // because the Diagram renderer never leaves a render pending (Mermaid's own
+  // renders time out), and an export prepares every diagram before mounting.
 
   const isThumbnail = isThumbnailProp ?? scale !== 1;
 
@@ -140,7 +122,7 @@ export function SlideRenderer({ slide, slideNumber, totalSlides, scale = 1, isTh
   });
 
   const ctxValue = useMemo<SlideCtxValue>(
-    () => ({ isThumbnail, hideOverflowBadge, textColor: slideTextColor, mermaidInit: buildExportMermaidInit(theme), tocNumbered: theme.toc.numbered, onDiagramReady: onAllDiagramsReady ? onDiagramReady : undefined, onNavigateTo, revealThreshold, enteringStep }),
+    () => ({ isThumbnail, hideOverflowBadge, textColor: slideTextColor, tocNumbered: theme.toc.numbered, onDiagramReady: onAllDiagramsReady ? onDiagramReady : undefined, onNavigateTo, revealThreshold, enteringStep }),
     [isThumbnail, hideOverflowBadge, slideTextColor, theme, onAllDiagramsReady, onDiagramReady, onNavigateTo, revealThreshold, enteringStep],
   );
 

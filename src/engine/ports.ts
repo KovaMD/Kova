@@ -82,12 +82,20 @@ export interface UpdateService {
   restartApp(): Promise<void>;
 }
 
+/** The user's Diagram engine: Pele or Mermaid. */
+export interface DiagramEnginePort {
+  current(): 'pele' | 'mermaid';
+  /** Called when the user switches engine; returns an unsubscribe function. */
+  subscribe(listener: () => void): () => void;
+}
+
 export interface EnginePorts {
   assets: AssetLoader;
   files: FileSystem;
   pdf: PdfPrinter;
   keybindings: KeybindingsStore;
   updates: UpdateService;
+  diagramEngine: DiagramEnginePort;
 }
 
 function notInstalled(): never {
@@ -107,6 +115,8 @@ export const UNINSTALLED_PORTS: EnginePorts = {
   pdf: { exportPdfNative: unavailable },
   keybindings: { loadKeybindings: unavailable },
   updates: { check: unavailable, canSelfUpdate: unavailable, restartApp: unavailable },
+  // Pele is the app's default engine; there is nothing to fail loudly here.
+  diagramEngine: { current: () => 'pele', subscribe: () => () => {} },
 };
 
 let installed: EnginePorts = UNINSTALLED_PORTS;

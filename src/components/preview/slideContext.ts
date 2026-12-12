@@ -2,7 +2,7 @@ import { createContext } from 'react';
 
 // Context passed to child components so they can adapt for thumbnail vs full rendering
 export interface SlideCtxValue {
-  isThumbnail: boolean; hideOverflowBadge: boolean; textColor: string; mermaidInit: string;
+  isThumbnail: boolean; hideOverflowBadge: boolean; textColor: string;
   tocNumbered: boolean; onDiagramReady?: () => void; onNavigateTo?: (slideIndex: number) => void;
   /**
    * Build-reveal visibility cutoff: a stepped element is visible when
@@ -18,4 +18,4 @@ export interface SlideCtxValue {
    *  Only set for a genuine forward single-step advance on the same slide. */
   enteringStep?: number;
 }
-export const SlideCtx = createContext<SlideCtxValue>({ isThumbnail: false, hideOverflowBadge: false, textColor: '#1a1a1a', mermaidInit: '', tocNumbered: true });
+export const SlideCtx = createContext<SlideCtxValue>({ isThumbnail: false, hideOverflowBadge: false, textColor: '#1a1a1a', tocNumbered: true });

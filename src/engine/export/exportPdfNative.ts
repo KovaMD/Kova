@@ -1,7 +1,8 @@
 import { enginePorts, type AssetLoader } from '../ports';
 import type { AspectRatio, Slide } from '../types';
 import { getSlideStepValues } from '../layout/steps';
-import { mermaidSvgCache } from './mermaidSvgCache';
+import { diagrams, inlineSvg } from '../diagrams';
+import type { Theme } from '../theme';
 import { imageMime } from './imageMime';
 import { isAssetUrl, assetUrlToPath } from '../assetUrl';
 import { videoMime } from './videoMime';
@@ -17,8 +18,10 @@ export async function exportPdfNative(
   aspectRatio: AspectRatio,
   savePath: string,
   opts: PdfExportOpts = {},
+  /** The deck's theme, for filling any diagram not yet in the DOM. */
+  theme?: Theme,
 ): Promise<void> {
-  const html = await buildPrintDocument(slideElements, aspectRatio, opts);
+  const html = await buildPrintDocument(slideElements, aspectRatio, opts, theme);
   const plan = planPage(aspectRatio, opts);
   const perPage = opts.perPage ?? 1;
   const pageCount = perPage > 1 ? Math.ceil(slideElements.length / perPage) : slideElements.length;
@@ -42,6 +45,7 @@ export async function buildPrintDocument(
   slideElements: HTMLElement[],
   aspectRatio: AspectRatio,
   opts: PdfExportOpts = {},
+  theme?: Theme,
 ): Promise<string> {
   const plan = planPage(aspectRatio, opts);
   const perPage = opts.perPage ?? 1;
@@ -57,7 +61,7 @@ export async function buildPrintDocument(
   await Promise.all(clones.map((el) => Promise.all([resolveImages(el), resolveVideos(el)])));
   // Belt-and-suspenders: if a Mermaid container is still a placeholder (SVG
   // not yet committed to the DOM when we cloned), inject from the render cache.
-  clones.forEach(injectMermaidFallbacks);
+  clones.forEach((el) => injectMermaidFallbacks(el, theme));
   clones.forEach(inlinePrintColorAdjust);
 
   // 2. Extract all document CSS with font URLs resolved to data URIs.
@@ -211,6 +215,8 @@ export async function buildInteractiveDocument(
   slideElements: HTMLElement[],
   aspectRatio: AspectRatio,
   slides: Slide[],
+  /** The deck's theme, for filling any diagram not yet in the DOM. */
+  theme?: Theme,
 ): Promise<string> {
   const plan = planPage(aspectRatio, { fullBleed: true });
 
@@ -222,7 +228,7 @@ export async function buildInteractiveDocument(
   const clones = slideElements.map((el) => el.cloneNode(true) as HTMLElement);
   clones.forEach(resolveVideoPlaceholders);
   await Promise.all(clones.map((el) => Promise.all([resolveImages(el), resolveVideos(el)])));
-  clones.forEach(injectMermaidFallbacks);
+  clones.forEach((el) => injectMermaidFallbacks(el, theme));
   clones.forEach(inlinePrintColorAdjust);
 
   const css = await extractAllCss();
@@ -453,27 +459,20 @@ ${slides}
 </html>`;
 }
 
-// ── Mermaid cache fallback ───────────────────────────────────────────────────
+// ── Mermaid fallback ─────────────────────────────────────────────────────────
 
-// If a Mermaid container was cloned before React committed the SVG to the DOM
-// (race between setSvg() and signalReady()), the clone will be a placeholder
-// div with no SVG child. Inject the cached SVG string so the diagram appears.
-function injectMermaidFallbacks(root: HTMLElement): void {
+// If a Mermaid container was cloned before React committed the SVG to the DOM,
+// the clone is a placeholder div with no SVG child. Fill it from the Diagram
+// renderer's cache, for this deck's theme only. An export prepares every
+// diagram first, so this is a safety net rather than the normal path.
+function injectMermaidFallbacks(root: HTMLElement, theme: Theme | undefined): void {
+  if (!theme) return;
   const containers = Array.from(root.querySelectorAll<HTMLElement>('[data-mermaid-src]'));
   for (const container of containers) {
     if (container.querySelector('svg')) continue;
-    const src = container.getAttribute('data-mermaid-src') ?? '';
-    const cached = mermaidSvgCache.get(src);
-    if (!cached) continue;
-    const scaled = cached.replace(/<svg\b([^>]*)>/i, (_m, attrs: string) => {
-      let a = attrs
-        .replace(/\bwidth="[^"]*"/, 'width="100%"')
-        .replace(/\bheight="[^"]*"/, 'height="100%"')
-        .replace(/\bstyle="[^"]*max-width[^"]*"/, '');
-      if (!/preserveAspectRatio/.test(a)) a += ' preserveAspectRatio="xMidYMid meet"';
-      return `<svg${a}>`;
-    });
-    container.innerHTML = scaled;
+    const outcome = diagrams.peek(container.getAttribute('data-mermaid-src') ?? '', theme);
+    if (!outcome || !('svg' in outcome)) continue;
+    container.innerHTML = inlineSvg(outcome.svg);
     container.className = 'sl-mermaid';
   }
 }

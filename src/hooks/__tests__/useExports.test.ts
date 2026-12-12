@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import type { Slide } from '../../engine/types';
+import { diagrams } from '../../engine/diagrams';
 import type { Theme } from '../../engine/theme';
 import type { Translator } from '../../i18n';
 import type { OffscreenCaptureKind, UseOffscreenCaptureResult } from '../useOffscreenCapture';
@@ -181,7 +182,12 @@ describe('useExports: PDF', () => {
     });
     expect(offscreen.runCapture).toHaveBeenCalledTimes(1);
     expect(offscreen.runCapture.mock.calls[0][0]).toEqual(slides(2));
-    expect(engine.exportPdfNative).toHaveBeenCalledWith(elements, aspectRatio, '/out/deck.pdf', opts);
+    // Diagrams are rendered in the deck's theme before the slides mount.
+    const prepare = vi.spyOn(diagrams, 'prepare').mockResolvedValue();
+    await offscreen.runCapture.mock.calls[0][3]?.();
+    expect(prepare).toHaveBeenCalledWith(slides(2), theme);
+    prepare.mockRestore();
+    expect(engine.exportPdfNative).toHaveBeenCalledWith(elements, aspectRatio, '/out/deck.pdf', opts, theme);
     expect(engine.exportToPdf).not.toHaveBeenCalled();
     expect(result.current.exportNotice).toBeNull();
   });
@@ -253,7 +259,7 @@ describe('useExports: HTML', () => {
       defaultPath: '/docs/talk.html',
     });
     expect(offscreen.runCapture.mock.calls[0][2]).toBeUndefined();
-    expect(engine.buildInteractiveDocument).toHaveBeenCalledWith(elements, aspectRatio, slides(2));
+    expect(engine.buildInteractiveDocument).toHaveBeenCalledWith(elements, aspectRatio, slides(2), theme);
     expect(ipc.writeFile).toHaveBeenCalledWith('/out/deck.html', '<html></html>');
     expect(result.current.exportNotice).toBeNull();
   });
