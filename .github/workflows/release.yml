@@ -29,11 +29,24 @@ jobs:
           ## What's new
 
           ### New features
-          - **Themeable callout colours.** A new `colors.callout_colors` setting, in a theme file or a deck's `theme_overrides`, sets the colour of each callout type (`note`, `info`, `tip`, `warning`, `danger`). Any type you leave unset keeps its built-in colour. `title_text` and `body_text` take a plain colour, `callout` for the callout's own colour, or `callout NN%` to blend it with the slide's text colour. Preview and exports match (requested by @StefanZander, #283).
-          - **Callout autocomplete.** Typing `> [!` in the editor now suggests callout types, with the five main styles listed ahead of their aliases. A new `examples/callouts-demo.md` deck shows every style and alias (requested by @a1880, #284; added by @jorjanion, #285).
+          - **Simplified Chinese.** Kova's interface is now available in Simplified Chinese (简体中文). It is picked automatically on systems set to Simplified Chinese; systems set to Traditional Chinese stay in English. This translation was drafted with AI, so feedback from native speakers is very welcome in #346.
+          - **Spanish.** Kova's interface is now available in Spanish (Español). Like Chinese, it was drafted with AI, and corrections are welcome in #346.
+          - **German and Slovenian are complete.** Every string is now translated. A number of wording and plural-form errors are fixed in both languages.
+          - **Better Chinese, Japanese and Korean text support.** Chinese text uses Simplified Chinese character shapes rather than whichever CJK font the system finds first. Pressing Enter or Escape to confirm or cancel an input method candidate no longer submits a field or closes a dialog. The word count now counts CJK text correctly.
 
           ### Bug fixes
-          - **More readable diagram colours.** The Pele diagram renderer is updated to 1.13.0. Pie chart percentage labels now switch between light and dark text per slice, so they stay readable on dark slices. Mindmap, timeline, radar, treemap and XY charts now use the same theme colours as the Mermaid fallback.
+          - **Code blocks in multi-pane layouts.** In two-column, split and BSP layouts, code blocks were squashed, or lost their bottom lines, when a pane overflowed. The pane now zooms to fit, and PowerPoint exports size each box to its content.
+          - **16:10 PowerPoint exports.** Decks set to 16:10 now export at 10 x 6.25 in instead of the 16:9 slide size.
+          - **Local images in Windows exports.** PowerPoint and raster PDF exports on Windows now read local images from disk rather than treating them as web addresses. Images embedded as `data:` URLs also display correctly.
+          - **Spellcheck and hyphenated words.** Words such as "well-known" or "E-Mail" are no longer underlined when every part is spelled correctly.
+          - **Export messages.** Export failures and warnings now appear in a banner in the window instead of a pop-up box, and long lists of warnings scroll.
+          - **Inserted file names.** Images and media added to a deck no longer keep characters in their file names that broke the inserted link or are not allowed on Windows (such as `#`, `?`, `%` and `:`).
+          - **Image pickers.** Every image picker now accepts the same file types (including WebP, BMP, AVIF, TIFF and ICO).
+          - **Presenter author.** The audience window no longer shows an out-of-date author name.
+          - **Safer saving.** "Copy with Assets" now writes the document in a way that a crash cannot leave half-written, and PDF export checks its save location the same way as every other save.
+
+          ### Behind the scenes
+          - A large internal clean-up of the codebase, with many new tests across the editor, exports and the Rust backend. Nothing should look different; please report anything that behaves differently from 0.8.4.
 
           ### Known issues
           - **Icons in exported PPTX files show as blank boxes** unless the machine opening the file has [Symbols Nerd Font](https://www.nerdfonts.com/font-downloads) installed, as the icon font isn't embedded in the file (reported by @a1880, #272).
