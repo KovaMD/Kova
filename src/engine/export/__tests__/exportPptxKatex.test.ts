@@ -4,13 +4,14 @@ import JSZip from 'jszip';
 import { exportToPptx } from '../pptx';
 import { parseDocument } from '../../parser/markdownToSlides';
 import { DEFAULT_THEME } from '../../theme';
+import { deckFor } from '../../../test/deckFor';
 
 // Regression for issue #170: KaTeX inline HTML has MathML + visual layers;
 // walking both text nodes used to garble PPTX runs (e.g. "x2x^2x2").
 
 async function slide1Text(md: string): Promise<string> {
   const { slides } = parseDocument(md);
-  const res = await exportToPptx(slides, {}, DEFAULT_THEME, 'en');
+  const res = await exportToPptx(deckFor(slides, {}, DEFAULT_THEME));
   const zip = await JSZip.loadAsync(res.base64, { base64: true });
   const xml = await zip.file('ppt/slides/slide1.xml')!.async('string');
   // Concatenate all <a:t>…</a:t> text runs in document order.

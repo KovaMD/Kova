@@ -34,7 +34,7 @@ export function renderWithProviders(
     const inner = Inner ? <Inner>{children}</Inner> : children;
     return (
       <I18nProvider locale={locale}>
-        {deckValue ? <DeckProvider value={deckValue}>{inner}</DeckProvider> : inner}
+        {deckValue ? <DeckProvider deck={deckValue}>{inner}</DeckProvider> : inner}
       </I18nProvider>
     );
   }

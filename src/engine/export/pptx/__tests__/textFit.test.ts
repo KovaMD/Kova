@@ -6,6 +6,7 @@ import { estimateRunsHeight, fitRunsScale, scaleRuns } from '../fit';
 import { DEFAULT_THEME } from '../../../theme';
 import type { Slide, SlideElement } from '../../../types';
 import type { PptxTextRun } from '../pptxTypes';
+import { deckFor } from '../../../../test/deckFor';
 
 // Body text used to go out at a fixed 18pt with only PowerPoint's "shrink on
 // overflow" flag, which PowerPoint applies on first edit rather than on open —
@@ -27,7 +28,7 @@ function list(n: number, text: (i: number) => string): SlideElement {
 }
 
 async function slideOut(slide: Slide): Promise<{ xml: string; warnings: string[] }> {
-  const res = await exportToPptx([slide], {}, DEFAULT_THEME, 'en');
+  const res = await exportToPptx(deckFor([slide], {}, DEFAULT_THEME));
   const zip = await JSZip.loadAsync(res.base64, { base64: true });
   const xml = await zip.file('ppt/slides/slide1.xml')!.async('string');
   return { xml, warnings: res.warnings };

@@ -27,7 +27,7 @@ const NOTE_H  = 160;  // px — speaker notes panel height
 export function PresentationOverlay({
   slides, currentIndex, currentStep, laserColor = '#ff2020', showTimer = false, countdownMinutes = 0, showProgressBar = true, onNavigate, onExit,
 }: Props) {
-  const { theme, aspectRatio } = useDeck();
+  const { theme, aspect: aspectRatio } = useDeck();
   const t = useT();
   const slide = slides[currentIndex];
 

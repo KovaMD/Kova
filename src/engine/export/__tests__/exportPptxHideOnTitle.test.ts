@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import { exportToPptx } from '../pptx';
 import { DEFAULT_THEME, type Theme } from '../../theme';
 import type { Slide } from '../../types';
+import { deckFor } from '../../../test/deckFor';
 
 // Issue #254 — a header/footer enabled in the theme can be suppressed on
 // just the title slide via header.hide_on_title / footer.hide_on_title.
@@ -16,7 +17,7 @@ function makeSlide(layout: Slide['layout']): Slide {
 }
 
 async function slideXml(slide: Slide, theme: Theme): Promise<string> {
-  const res = await exportToPptx([slide], {}, theme, 'en');
+  const res = await exportToPptx(deckFor([slide], {}, theme));
   const zip = await JSZip.loadAsync(res.base64, { base64: true });
   const xml = await zip.file('ppt/slides/slide1.xml')!.async('string');
   return xml;

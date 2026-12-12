@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import { exportToPptx } from '../pptx';
 import { DEFAULT_THEME } from '../../theme';
 import type { Slide } from '../../types';
+import { deckFor } from '../../../test/deckFor';
 
 // B1: the preview, PDF and presenter honour `aspect_ratio: 16:10` via
 // parseAspectRatio, so the PPTX export must too (10 in x 6.25 in).
@@ -17,7 +18,7 @@ function makeSlide(): Slide {
 }
 
 async function slideSize(aspect_ratio?: string): Promise<{ cx: string; cy: string }> {
-  const res = await exportToPptx([makeSlide()], aspect_ratio ? { aspect_ratio } : {}, DEFAULT_THEME, 'en');
+  const res = await exportToPptx(deckFor([makeSlide()], aspect_ratio ? { aspect_ratio } : {}, DEFAULT_THEME));
   const zip = await JSZip.loadAsync(res.base64, { base64: true });
   const xml = await zip.file('ppt/presentation.xml')!.async('string');
   const m = xml.match(/<p:sldSz cx="(\d+)" cy="(\d+)"/);

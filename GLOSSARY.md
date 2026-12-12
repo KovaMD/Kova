@@ -2,6 +2,20 @@
 
 Kova turns a Markdown document into a slide deck that can be presented, or exported to PowerPoint, PDF and HTML.
 
+## Decks
+
+**Deck**:
+A presentation ready to show or export: its slides, the Active theme, its meta and its aspect ratio, built from one document.
+_Avoid_: resolved slides, deck context
+
+**Visible slides**:
+The slides of a Deck that are presented and exported: all of them except those marked hidden.
+_Avoid_: presented slides, filtered slides
+
+**Deck meta**:
+A Deck's title, author and date, as used in header and footer text. The title falls back to the cover slide's heading, the date to today.
+_Avoid_: doc title, document info
+
 ## Themes
 
 **Theme library**:

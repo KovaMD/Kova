@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import { exportToPptx } from '../pptx';
 import { DEFAULT_THEME } from '../../theme';
 import type { Slide, SlideElement, Theme } from '../../types';
+import { deckFor } from '../../../test/deckFor';
 
 // Regression guard for issue #192: Kova's own header/footer/slide-number bars
 // are tagged with a 'kova:'-prefixed pptxgenjs objectName so the importer can
@@ -25,7 +26,7 @@ async function slideXml(theme: Theme): Promise<string> {
   const slide = makeSlide([para('body text')]);
   // header/footer text templates default to '{title}' — without a title they
   // resolve to '' and addBarText is skipped entirely, so give the doc a title.
-  const res = await exportToPptx([slide], { title: 'My Deck' }, theme, 'en');
+  const res = await exportToPptx(deckFor([slide], { title: 'My Deck' }, theme));
   const zip = await JSZip.loadAsync(res.base64, { base64: true });
   return zip.file('ppt/slides/slide1.xml')!.async('string');
 }

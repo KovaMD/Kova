@@ -15,7 +15,7 @@ vi.mock('../preview/SlideRenderer', async () => {
     slideNumber: number; totalSlides: number;
     hideOverflowBadge?: boolean; onAllDiagramsReady?: () => void;
   }) {
-    const { docTitle } = useDeck();
+    const { meta: { title: docTitle } } = useDeck();
     p.onAllDiagramsReady?.();
     return (
       <span
@@ -42,13 +42,11 @@ function renderDeck(overrides: Partial<Props> = {}, deckOverrides: Partial<DeckC
   const deck: DeckContextValue = {
     ...DEFAULT_DECK,
     theme: BUILT_IN_THEMES[0],
-    aspectRatio: { w: 4, h: 3 },
-    docTitle: 'Deck',
-    docAuthor: 'Me',
-    docDate: 'Today',
+    aspect: { w: 4, h: 3 },
+    meta: { title: 'Deck', author: 'Me', date: 'Today' },
     ...deckOverrides,
   };
-  return { ...render(<DeckProvider value={deck}><OffscreenDeck {...props} /></DeckProvider>), props };
+  return { ...render(<DeckProvider deck={deck}><OffscreenDeck {...props} /></DeckProvider>), props };
 }
 
 describe('OffscreenDeck', () => {
@@ -69,7 +67,7 @@ describe('OffscreenDeck', () => {
   });
 
   it('rounds the slide height from the aspect ratio', () => {
-    const { container } = renderDeck({}, { aspectRatio: { w: 16, h: 9 } });
+    const { container } = renderDeck({}, { aspect: { w: 16, h: 9 } });
     const w = container.firstElementChild!.firstElementChild as HTMLElement;
     expect(w.style.height).toBe('540px');
   });

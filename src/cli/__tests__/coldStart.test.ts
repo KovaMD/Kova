@@ -68,6 +68,7 @@ import {
   type ColdExportContext,
   type ColdLoadPorts,
 } from '../coldStart';
+import type { Deck } from '../../engine/deck';
 
 /** Terminal-facing calls only (cli_stdout / cli_exit), in order. */
 const terminal = () => fake.log.filter(([n]) => n === 'cli_stdout' || n === 'cli_exit');
@@ -418,17 +419,19 @@ describe('getPendingCli', () => {
 const slide = (over: Partial<Slide> = {}): Slide =>
   ({ elements: [], speakerNotes: '', hidden: false, ...over }) as unknown as Slide;
 
-function exportCtx(over: Partial<ColdExportContext> = {}): ColdExportContext {
+const deckOf = (visibleSlides: Slide[]): Deck => ({
+  slides: visibleSlides, visibleSlides, theme: BUILT_IN_THEMES[0], meta: { title: 'Deck', author: '', date: '' }, aspect: { w: 16, h: 9 },
+});
+
+function exportCtx(over: Partial<ColdExportContext> & { visibleSlides?: Slide[] } = {}): ColdExportContext {
+  const { visibleSlides, ...rest } = over;
   return {
     filePath: '/d/deck.md',
-    visibleSlides: [slide({ speakerNotes: 'one' }), slide({ speakerNotes: 'two' })],
-    frontmatter: { title: 'Deck' },
-    activeTheme: BUILT_IN_THEMES[0],
-    locale: 'en',
+    deck: deckOf(visibleSlides ?? [slide({ speakerNotes: 'one' }), slide({ speakerNotes: 'two' })]),
     pdfPageSize: 'letter',
     runPdfExportCapture: vi.fn(async () => ({ warnings: [], usedFallback: false })),
     runHtmlExportCapture: vi.fn(async () => '<html></html>'),
-    ...over,
+    ...rest,
   };
 }
 
@@ -442,7 +445,7 @@ describe('runColdExport', () => {
     pptx.exportToPptx.mockResolvedValue({ base64: 'QUJD', warnings: ['icon missing'] });
     const ctx = exportCtx();
     await runColdExport(exportReq(), ctx);
-    expect(pptx.exportToPptx).toHaveBeenCalledWith(ctx.visibleSlides, ctx.frontmatter, ctx.activeTheme, 'en');
+    expect(pptx.exportToPptx).toHaveBeenCalledWith(ctx.deck);
     expect(fake.log).toEqual([
       ['write_file_bytes', '/d/deck.pptx', 'QUJD'],
       ['cli_stdout', "wrote '/d/deck.pptx'\nwarning: icon missing"],
@@ -453,7 +456,7 @@ describe('runColdExport', () => {
   it('html: writes the captured document', async () => {
     const ctx = exportCtx();
     await runColdExport(exportReq({ format: 'html', output: '/d/deck.html' }), ctx);
-    expect(ctx.runHtmlExportCapture).toHaveBeenCalledWith(ctx.visibleSlides);
+    expect(ctx.runHtmlExportCapture).toHaveBeenCalledWith(ctx.deck.visibleSlides);
     expect(fake.log).toEqual([
       ['write_file', '/d/deck.html', '<html></html>'],
       ['cli_stdout', "wrote '/d/deck.html'"],
@@ -465,7 +468,7 @@ describe('runColdExport', () => {
     const ctx = exportCtx();
     await runColdExport(exportReq({ format: 'pdf', output: '/d/deck.pdf' }), ctx);
     expect(ctx.runPdfExportCapture).toHaveBeenCalledWith(
-      ctx.visibleSlides, '/d/deck.pdf', { paper: 'letter', perPage: 1, notes: undefined },
+      ctx.deck.visibleSlides, '/d/deck.pdf', { paper: 'letter', perPage: 1, notes: undefined },
     );
     expect(terminal()).toEqual([['cli_stdout', "wrote '/d/deck.pdf'"], ['cli_exit', 0]]);
   });
@@ -474,7 +477,7 @@ describe('runColdExport', () => {
     const ctx = exportCtx();
     await runColdExport(exportReq({ format: 'pdf', output: '/d/deck.pdf', paper: 'a4', notes: true }), ctx);
     expect(ctx.runPdfExportCapture).toHaveBeenCalledWith(
-      ctx.visibleSlides, '/d/deck.pdf', { paper: 'a4', perPage: 1, notes: ['one', 'two'] },
+      ctx.deck.visibleSlides, '/d/deck.pdf', { paper: 'a4', perPage: 1, notes: ['one', 'two'] },
     );
   });
 
@@ -482,7 +485,7 @@ describe('runColdExport', () => {
     const ctx = exportCtx();
     await runColdExport(exportReq({ format: 'pdf', output: '/d/deck.pdf', per_page: 4, notes: true }), ctx);
     expect(ctx.runPdfExportCapture).toHaveBeenCalledWith(
-      ctx.visibleSlides, '/d/deck.pdf', { paper: 'letter', perPage: 4, notes: undefined },
+      ctx.deck.visibleSlides, '/d/deck.pdf', { paper: 'letter', perPage: 4, notes: undefined },
     );
   });
 

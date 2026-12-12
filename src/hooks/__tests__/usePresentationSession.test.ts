@@ -87,6 +87,7 @@ import {
   ALWAYS_ON_TOP_REASSERT_MS,
   type UsePresentationSessionOptions,
 } from '../usePresentationSession';
+import type { Deck } from '../../engine/deck';
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -99,22 +100,24 @@ const t: Translator = (key) => key;
 const laptop: FakeMonitor = { name: 'eDP-1', position: { x: 0, y: 0 }, size: { width: 2880, height: 1800 }, scaleFactor: 2 };
 const external: FakeMonitor = { name: 'HDMI-1', position: { x: 2880, y: 0 }, size: { width: 3840, height: 2160 }, scaleFactor: 2 };
 
-function setup(overrides: Partial<UsePresentationSessionOptions> = {}) {
-  const slides = overrides.slides ?? mkSlides(4, [1]);
-  const visibleSlides = overrides.visibleSlides ?? slides.filter((s) => !s.hidden);
+const META = { title: 'Deck', author: 'Ada', date: '2026' };
+
+/** A Deck over hand-made slides: visibleSlides are entries of `slides`, as buildDeck makes them. */
+function mkDeck(slides: Slide[], visibleSlides = slides.filter((s) => !s.hidden)): Deck {
+  return { slides, visibleSlides, theme, meta: META, aspect: { w: 16, h: 9 } };
+}
+
+type SetupOverrides = Partial<UsePresentationSessionOptions> & { slides?: Slide[]; visibleSlides?: Slide[] };
+
+function setup({ slides: slidesOverride, visibleSlides, ...overrides }: SetupOverrides = {}) {
+  const slides = slidesOverride ?? mkSlides(4, [1]);
   const base: UsePresentationSessionOptions = {
-    slides,
-    visibleSlides,
+    deck: mkDeck(slides, visibleSlides),
     safeSlideIndex: 0,
     safePresentIndex: 0,
     setCurrentSlideIndex: vi.fn(),
     setPresentIndex: vi.fn(),
     setPresentStep: vi.fn(),
-    activeTheme: theme,
-    aspectRatio: { w: 16, h: 9 },
-    docTitle: 'Deck',
-    docAuthor: 'Ada',
-    docDate: '2026',
     settings: { presentationMode: 'auto', presenterWindowed: false, presenterAlwaysOnTop: false },
     coldPresent: false,
     filePath: '/docs/talk.md',
@@ -257,16 +260,7 @@ describe('usePresentationSession: enter', () => {
     const { result, opts } = setup();
     await enterDual(result);
     await act(async () => { await events.listeners.get('present:ready')?.(); });
-    expect(events.emitTo).toHaveBeenCalledWith('audience', 'present:init', {
-      slides: opts.visibleSlides,
-      theme,
-      index: 0,
-      step: 0,
-      aspectRatio: { w: 16, h: 9 },
-      docTitle: 'Deck',
-      docAuthor: 'Ada',
-      docDate: '2026',
-    });
+    expect(events.emitTo).toHaveBeenCalledWith('audience', 'present:init', { deck: opts.deck, index: 0, step: 0 });
     expect(ipc.setupAudienceWindow).toHaveBeenCalledWith({ x: 1440, y: 0, physicalX: 2880, physicalY: 0 });
     expect(mainWin.setFocus).toHaveBeenCalled();
     expect(events.listeners.has('present:ready')).toBe(false);
@@ -494,7 +488,7 @@ describe('usePresentationSession: cold start', () => {
     await flush();
     expect(mainWin.show).toHaveBeenCalledTimes(1);
     expect(result.current.presentMode).toBe(true);
-    rerender({ visibleSlides: mkSlides(2) });
+    rerender({ deck: mkDeck(mkSlides(2)) });
     await flush();
     expect(mainWin.show).toHaveBeenCalledTimes(1);
   });

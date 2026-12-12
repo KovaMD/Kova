@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import { exportToPptx } from '../pptx';
 import { DEFAULT_THEME } from '../../theme';
 import type { Slide } from '../../types';
+import { deckFor } from '../../../test/deckFor';
 
 // jsdom ships no real canvas 2D implementation (no `canvas` npm package), so
 // mathToDataUrl's own blank-capture check (isCanvasBlank, which needs a
@@ -75,7 +76,7 @@ function mathSlide(): Slide {
 
 describe('exportPptx display math (issue #196)', () => {
   it('embeds display math as an image in the PPTX zip', async () => {
-    const res = await exportToPptx([mathSlide()], {}, DEFAULT_THEME, 'en');
+    const res = await exportToPptx(deckFor([mathSlide()], {}, DEFAULT_THEME));
     const zip = await JSZip.loadAsync(res.base64, { base64: true });
     const media = Object.keys(zip.files).filter((p) => p.startsWith('ppt/media/') && !zip.files[p].dir);
     expect(media.length).toBeGreaterThan(0);
@@ -94,7 +95,7 @@ describe('exportPptx display math (issue #196)', () => {
       // DEFAULT_THEME's #FFFFFF background exactly: a genuinely blank capture.
       return canvas;
     });
-    const res = await exportToPptx([mathSlide()], {}, DEFAULT_THEME, 'en');
+    const res = await exportToPptx(deckFor([mathSlide()], {}, DEFAULT_THEME));
     const zip = await JSZip.loadAsync(res.base64, { base64: true });
     const media = Object.keys(zip.files).filter((p) => p.startsWith('ppt/media/') && !zip.files[p].dir);
     expect(media.length).toBe(0);

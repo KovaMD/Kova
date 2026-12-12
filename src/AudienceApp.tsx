@@ -1,28 +1,25 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { emit, emitTo, listen } from '@tauri-apps/api/event';
 import { bestEffort } from './platform/bestEffort';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { SlideRenderer } from './components/preview/SlideRenderer';
-import { DEFAULT_DECK, DeckProvider, type DeckContextValue } from './components/preview/DeckContext';
+import { DeckProvider } from './components/preview/DeckContext';
 import { SLIDE_W, ScaledSlideBox, LaserDot } from './components/presentation/presentationShared';
-import type { Slide, AspectRatio } from './engine/types';
-import type { Theme } from './engine/theme';
+import type { Slide } from './engine/types';
+import type { Deck } from './engine/deck';
 import { useThemeFonts } from './hooks/useThemeFonts';
 import { I18nProvider, useT } from './i18n';
 import { loadSettings } from './store/settings';
 import './styles/global.css';
 
+/** Sent once, as JSON over a Tauri event, when the audience window is ready. */
 export interface PresentInitPayload {
-  slides: Slide[];
-  theme: Theme;
+  /** The presenter's Deck: its visibleSlides are what this window shows. */
+  deck: Deck;
   index: number;
   /** Build-reveal step index for the starting slide — always 0 today (no
    *  "resume mid-build" concept for a freshly opened audience window). */
   step?: number;
-  aspectRatio: AspectRatio;
-  docTitle?: string;
-  docAuthor?: string;
-  docDate?: string;
 }
 
 export function AudienceApp() {
@@ -54,7 +51,7 @@ function AudienceAppInner({ showProgressBar }: { showProgressBar: boolean }) {
 
     async function setup() {
       unlistenInit = await listen<PresentInitPayload>('present:init', (e) => {
-        slidesRef.current = e.payload.slides;
+        slidesRef.current = e.payload.deck.visibleSlides;
         setInitData(e.payload);
         setCurrentIndex(e.payload.index);
         setCurrentStep(e.payload.step ?? 0);
@@ -89,7 +86,7 @@ function AudienceAppInner({ showProgressBar }: { showProgressBar: boolean }) {
   // registration is invisible here: without this, a theme using a custom font
   // would render correctly for the presenter and silently fall back to a
   // generic font on the audience-facing screen.
-  useThemeFonts(initData?.theme);
+  useThemeFonts(initData?.deck.theme);
 
   // Table-of-contents click on the audience-facing screen — resolve the real
   // slide index to a visible-slide index (mirrors PresentationOverlay's own
@@ -131,16 +128,6 @@ function AudienceAppInner({ showProgressBar }: { showProgressBar: boolean }) {
     return () => obs.disconnect();
   }, [initData]);
 
-  // Deck render inputs from the init payload, for DeckContext. Built before
-  // the early return below so the hook order never changes.
-  const deck = useMemo<DeckContextValue>(() => initData ? {
-    theme: initData.theme,
-    docTitle: initData.docTitle ?? '',
-    docAuthor: initData.docAuthor ?? '',
-    docDate: initData.docDate ?? '',
-    aspectRatio: initData.aspectRatio,
-  } : DEFAULT_DECK, [initData]);
-
   if (!initData) {
     return (
       <div style={{
@@ -153,12 +140,13 @@ function AudienceAppInner({ showProgressBar }: { showProgressBar: boolean }) {
   }
 
   const slide  = slidesRef.current[currentIndex];
-  const { theme, aspectRatio } = deck;
+  const { deck } = initData;
+  const { theme, aspect: aspectRatio } = deck;
   const total  = slidesRef.current.length;
   const slideH = Math.round(SLIDE_W * aspectRatio.h / aspectRatio.w);
 
   return (
-    <DeckProvider value={deck}>
+    <DeckProvider deck={deck}>
     <div style={{
       position: 'fixed', inset: 0, background: '#000',
       display: 'flex', alignItems: 'center', justifyContent: 'center',

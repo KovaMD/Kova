@@ -57,16 +57,11 @@ interface Props {
 
 // Theme and document title/author/date come from DeckContext (useDeck).
 export function SlideRenderer({ slide, slideNumber, totalSlides, scale = 1, isThumbnail: isThumbnailProp, hideOverflowBadge = false, onAllDiagramsReady, onNavigateTo, revealStepIndex }: Props) {
-  const { theme, docTitle, docAuthor, docDate } = useDeck();
+  const { theme, meta } = useDeck();
   // Header/footer visibility, bar text, logo placement and per-slide colour
   // precedence all come from the shared slide model (engine/render/slideModel),
   // so the preview and the PPTX export apply the same rules.
-  const frame = resolveSlideFrame(
-    slide,
-    theme,
-    { title: docTitle, author: docAuthor, date: docDate },
-    { slideNumber, totalSlides },
-  );
+  const frame = resolveSlideFrame(slide, theme, meta, { slideNumber, totalSlides });
   const { header, footer, logo } = frame;
   const slideTextColor = frame.colours.text;
 

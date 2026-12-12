@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import { exportToPptx } from '../pptx';
 import { DEFAULT_THEME } from '../../theme';
 import type { Slide, SlideElement } from '../../types';
+import { deckFor } from '../../../test/deckFor';
 
 // Regression guard: inlineToHtml() (the markdown parser) escapes & < > into
 // HTML entities before a table cell reaches the exporter. stripHtml() used to
@@ -18,7 +19,7 @@ function makeSlide(elements: SlideElement[]): Slide {
 }
 
 async function slideXml(slide: Slide): Promise<string> {
-  const res = await exportToPptx([slide], {}, DEFAULT_THEME, 'en');
+  const res = await exportToPptx(deckFor([slide], {}, DEFAULT_THEME));
   const zip = await JSZip.loadAsync(res.base64, { base64: true });
   return zip.file('ppt/slides/slide1.xml')!.async('string');
 }

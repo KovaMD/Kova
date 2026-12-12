@@ -34,6 +34,7 @@ import {
   useLocalMediaGate,
   type UseColdExportOptions,
 } from '../useColdStart';
+import type { Deck } from '../../engine/deck';
 
 const slide = (src?: string): Slide =>
   ({
@@ -141,15 +142,16 @@ describe('useLocalMediaGate', () => {
   });
 });
 
+const deckOf = (visibleSlides: Slide[]): Deck => ({
+  slides: visibleSlides, visibleSlides, theme: BUILT_IN_THEMES[0], meta: { title: '', author: '', date: '' }, aspect: { w: 16, h: 9 },
+});
+
 describe('useColdExport', () => {
   const base = (over: Partial<UseColdExportOptions> = {}): UseColdExportOptions => ({
     coldExport: exportReq,
     filePath: '/d/deck.md',
     mediaGate: { hasPendingLocalMedia: false, mediaWaitExpired: false },
-    visibleSlides: [slide()],
-    frontmatter: {},
-    activeTheme: BUILT_IN_THEMES[0],
-    locale: 'en',
+    deck: deckOf([slide()]),
     pdfPageSize: 'a4',
     runPdfExportCapture: vi.fn(),
     runHtmlExportCapture: vi.fn(),
@@ -170,15 +172,12 @@ describe('useColdExport', () => {
     expect(cold.runColdExport).toHaveBeenCalledTimes(1);
     expect(cold.runColdExport).toHaveBeenCalledWith(exportReq, {
       filePath: '/d/deck.md',
-      visibleSlides: opts.visibleSlides,
-      frontmatter: opts.frontmatter,
-      activeTheme: opts.activeTheme,
-      locale: 'en',
+      deck: opts.deck,
       pdfPageSize: 'a4',
       runPdfExportCapture: opts.runPdfExportCapture,
       runHtmlExportCapture: opts.runHtmlExportCapture,
     });
-    rerender(base({ visibleSlides: [slide(), slide()] }));
+    rerender(base({ deck: deckOf([slide(), slide()]) }));
     expect(cold.runColdExport).toHaveBeenCalledTimes(1);
   });
 

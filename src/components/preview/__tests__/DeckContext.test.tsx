@@ -3,46 +3,37 @@ import { describe, it, expect } from 'vitest';
 import { render, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { DEFAULT_THEME, BUILT_IN_THEMES } from '../../../engine/theme';
-import { DEFAULT_DECK, DeckProvider, useDeck, useDeckContextValue, type DeckContextValue } from '../DeckContext';
+import { buildDeck, createDeckBuilder } from '../../../engine/deck';
+import { parseDocument } from '../../../engine/parser/markdownToSlides';
+import { DEFAULT_DECK, DeckProvider, useDeck, type DeckContextValue } from '../DeckContext';
 
 describe('DeckContext', () => {
   it('falls back to the default theme, 16:9 and empty meta without a provider', () => {
     const { result } = renderHook(() => useDeck());
     expect(result.current).toBe(DEFAULT_DECK);
     expect(result.current.theme).toBe(DEFAULT_THEME);
-    expect(result.current.aspectRatio).toEqual({ w: 16, h: 9 });
-    expect(result.current.docTitle).toBe('');
+    expect(result.current.aspect).toEqual({ w: 16, h: 9 });
+    expect(result.current.meta.title).toBe('');
   });
 
-  it('hands the provided value to consumers', () => {
-    const value: DeckContextValue = {
-      theme: BUILT_IN_THEMES[1], docTitle: 'Deck', docAuthor: 'Ada', docDate: '2026-01-02', aspectRatio: { w: 4, h: 3 },
-    };
-    const wrapper = ({ children }: { children: ReactNode }) => <DeckProvider value={value}>{children}</DeckProvider>;
+  it('hands a Deck\'s theme, meta and aspect to consumers, and not its slides', () => {
+    const deck = buildDeck({ parsed: parseDocument('---\ntitle: Deck\n---\n## A\n'), theme: BUILT_IN_THEMES[1], locale: 'en' });
+    const wrapper = ({ children }: { children: ReactNode }) => <DeckProvider deck={deck}>{children}</DeckProvider>;
     const { result } = renderHook(() => useDeck(), { wrapper });
-    expect(result.current).toBe(value);
+    expect(result.current).toEqual({ theme: deck.theme, meta: deck.meta, aspect: deck.aspect });
+    expect(result.current).not.toHaveProperty('slides');
   });
 
-  it('useDeckContextValue keeps its identity until a field changes', () => {
-    const ar = { w: 16, h: 9 };
-    const { result, rerender } = renderHook(
-      ({ title }) => useDeckContextValue(DEFAULT_THEME, title, 'Ada', 'today', ar),
-      { initialProps: { title: 'A' } },
-    );
-    const first = result.current;
-    rerender({ title: 'A' });
-    expect(result.current).toBe(first);
-    rerender({ title: 'B' });
-    expect(result.current).not.toBe(first);
-    expect(result.current.docTitle).toBe('B');
-  });
-
-  it('re-renders consumers when the provided value changes', () => {
-    const seen: string[] = [];
-    function Probe() { seen.push(useDeck().docTitle); return null; }
-    const make = (docTitle: string): DeckContextValue => ({ ...DEFAULT_DECK, docTitle });
-    const { rerender } = render(<DeckProvider value={make('one')}><Probe /></DeckProvider>);
-    rerender(<DeckProvider value={make('two')}><Probe /></DeckProvider>);
-    expect(seen).toEqual(['one', 'two']);
+  it('keeps the value when only the slides change, so thumbnails are not re-rendered', () => {
+    const build = createDeckBuilder();
+    const seen: DeckContextValue[] = [];
+    function Probe() { seen.push(useDeck()); return null; }
+    const deckOf = (md: string) => build({ parsed: parseDocument(md), theme: DEFAULT_THEME, locale: 'en' });
+    const { rerender } = render(<DeckProvider deck={deckOf('## A\n')}><Probe /></DeckProvider>);
+    rerender(<DeckProvider deck={deckOf('## A, edited\n')}><Probe /></DeckProvider>);
+    expect(seen[1]).toBe(seen[0]);
+    rerender(<DeckProvider deck={deckOf('---\ntitle: New\n---\n## A, edited\n')}><Probe /></DeckProvider>);
+    expect(seen.at(-1)).not.toBe(seen[0]);
+    expect(seen.at(-1)!.meta.title).toBe('New');
   });
 });

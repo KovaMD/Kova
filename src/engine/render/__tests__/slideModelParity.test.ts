@@ -16,6 +16,7 @@ import { exportToPptx } from '../../export/pptx';
 import { SlideRenderer } from '../../../components/preview/SlideRenderer';
 import { DEFAULT_DECK, DeckProvider } from '../../../components/preview/DeckContext';
 import type { Slide } from '../../types';
+import { deckFor } from '../../../test/deckFor';
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(() => Promise.reject(new Error('no Tauri backend in tests'))),
@@ -109,9 +110,9 @@ function renderPreview(slide: Slide, theme: Theme, slideNumber?: number): Observ
   document.body.appendChild(host);
   const root = createRoot(host);
   act(() => {
-    const deck = { ...DEFAULT_DECK, theme, docTitle: META.title, docAuthor: META.author, docDate: META.date };
+    const deck = { ...DEFAULT_DECK, theme, meta: META };
     root.render(createElement(DeckProvider, {
-      value: deck,
+      deck,
       children: createElement(SlideRenderer, { slide, slideNumber, totalSlides: TOTAL }),
     }));
   });
@@ -137,7 +138,7 @@ function renderPreview(slide: Slide, theme: Theme, slideNumber?: number): Observ
 // ── PPTX side ────────────────────────────────────────────────────────────────
 
 async function exportSlides(slides: Slide[], theme: Theme): Promise<string[]> {
-  const res = await exportToPptx(slides, { title: META.title, author: META.author, date: META.date }, theme, 'en');
+  const res = await exportToPptx(deckFor(slides, { title: META.title, author: META.author, date: META.date }, theme));
   const zip = await JSZip.loadAsync(res.base64, { base64: true });
   return Promise.all(slides.map((_, i) => zip.file(`ppt/slides/slide${i + 1}.xml`)!.async('string')));
 }
@@ -316,9 +317,8 @@ describe('invert code background per layout: SlideRenderer and PPTX DISAGREE on 
   });
 });
 
-describe('resolveDeckMeta vs the PPTX export derivation', () => {
-  // App.tsx derives docTitle/docAuthor/docDate for the preview with the same
-  // rules (it is not importable here); PPTX re-derives them from frontmatter.
+describe('resolveDeckMeta vs the PPTX export', () => {
+  // buildDeck resolves the meta once; the preview and PPTX both read it.
   const rows: Array<[string, Record<string, unknown>]> = [
     ['frontmatter title/author/date', { title: 'Fm Title', author: 'Bo', date: '2025-05-05' }],
     ['title from the cover slide, fallback date', {}],
@@ -332,13 +332,13 @@ describe('resolveDeckMeta vs the PPTX export derivation', () => {
     };
     const slides = [TITLE_SLIDE, CONTENT_SLIDE];
     const meta = resolveDeckMeta(fm, slides, 'en');
-    const res = await exportToPptx(slides, fm, theme, 'en');
+    const res = await exportToPptx(deckFor(slides, fm, theme));
     const zip = await JSZip.loadAsync(res.base64, { base64: true });
     const xml = await zip.file('ppt/slides/slide2.xml')!.async('string');
     expect(texts(xml, 'kova:header-text')).toBe([meta.title, meta.author, meta.date].filter(Boolean).join('|'));
   });
 
-  it('skips a hidden H1 cover when picking the title (App.tsx rule)', () => {
+  it('skips a hidden H1 cover when picking the title', () => {
     const hidden: Slide = { ...TITLE_SLIDE, hidden: true, title: 'Hidden' };
     expect(resolveDeckMeta({}, [hidden, TITLE_SLIDE], 'en').title).toBe('Cover');
   });

@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import { exportToPptx } from '../pptx';
 import { DEFAULT_THEME } from '../../theme';
 import type { Slide, SlideElement } from '../../types';
+import { deckFor } from '../../../test/deckFor';
 
 // Regression guard for issue #192: a YouTube element mixed with other content
 // on a slide was silently dropped on export. detectLayout() normally routes
@@ -27,7 +28,7 @@ function makeSlide(layout: Slide['layout'], elements: SlideElement[]): Slide {
 }
 
 async function slideRels(slide: Slide): Promise<string> {
-  const res = await exportToPptx([slide], {}, DEFAULT_THEME, 'en');
+  const res = await exportToPptx(deckFor([slide], {}, DEFAULT_THEME));
   const zip = await JSZip.loadAsync(res.base64, { base64: true });
   return zip.file('ppt/slides/_rels/slide1.xml.rels')!.async('string');
 }
@@ -50,7 +51,7 @@ describe('exportPptx youtube in mixed-content slides', () => {
 
   it('still embeds the video case correctly (control against a copy/paste mistake)', async () => {
     const els: SlideElement[] = [para('intro'), { type: 'video', label: 'Clip', src: TINY_MP4 }];
-    const res = await exportToPptx([makeSlide('title-content', els)], {}, DEFAULT_THEME, 'en');
+    const res = await exportToPptx(deckFor([makeSlide('title-content', els)], {}, DEFAULT_THEME));
     const zip = await JSZip.loadAsync(res.base64, { base64: true });
     const media = Object.keys(zip.files).filter((f) => f.startsWith('ppt/media/') && f.endsWith('.mp4'));
     expect(media.length).toBeGreaterThanOrEqual(1);

@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import { exportToPptx } from '../pptx';
 import { DEFAULT_THEME, type Theme } from '../../theme';
 import type { Slide, SlideElement } from '../../types';
+import { deckFor } from '../../../test/deckFor';
 
 // Deck-wide heading/bold colour (issue #146), layered on top of #143/#150's
 // per-slide colour override. Verifies: (1) heading colour reaches the title
@@ -33,7 +34,7 @@ function makeSlide(layout: Slide['layout'], elements: SlideElement[], extra: Par
 }
 
 async function slideXml(slide: Slide, theme: Theme): Promise<string> {
-  const res = await exportToPptx([slide], {}, theme, 'en');
+  const res = await exportToPptx(deckFor([slide], {}, theme));
   const zip = await JSZip.loadAsync(res.base64, { base64: true });
   const xml = await zip.file('ppt/slides/slide1.xml')!.async('string');
   return xml;

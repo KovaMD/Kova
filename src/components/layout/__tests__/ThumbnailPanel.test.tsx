@@ -36,17 +36,17 @@ describe('ThumbnailPanel deck inputs (DeckContext)', () => {
   }
 
   it('sizes thumbnails from the deck aspect ratio', () => {
-    const wide = renderWithProviders(<ThumbnailPanel slides={slides} currentIndex={0} onSelect={vi.fn()} />, { deck: { aspectRatio: { w: 16, h: 9 } } });
+    const wide = renderWithProviders(<ThumbnailPanel slides={slides} currentIndex={0} onSelect={vi.fn()} />, { deck: { aspect: { w: 16, h: 9 } } });
     const wideH = parseFloat(previewBox('Intro').style.height);
     wide.unmount();
-    renderWithProviders(<ThumbnailPanel slides={slides} currentIndex={0} onSelect={vi.fn()} />, { deck: { aspectRatio: { w: 4, h: 3 } } });
+    renderWithProviders(<ThumbnailPanel slides={slides} currentIndex={0} onSelect={vi.fn()} />, { deck: { aspect: { w: 4, h: 3 } } });
     const squareH = parseFloat(previewBox('Intro').style.height);
     expect(squareH / wideH).toBeCloseTo((3 / 4) / (9 / 16), 1);
   });
 
   it('renders the deck title into thumbnail footers', () => {
     const theme = { ...DEFAULT_THEME, footer: { show: true, text: '{title}', show_slide_number: false } };
-    renderWithProviders(<ThumbnailPanel slides={slides} currentIndex={0} onSelect={vi.fn()} />, { deck: { theme, docTitle: 'Board pack' } });
+    renderWithProviders(<ThumbnailPanel slides={slides} currentIndex={0} onSelect={vi.fn()} />, { deck: { theme, meta: { title: 'Board pack', author: '', date: '' } } });
     expect(screen.getAllByText('Board pack').length).toBe(slides.length);
   });
 });

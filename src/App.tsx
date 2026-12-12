@@ -25,14 +25,12 @@ import { loadSettings, saveSettings, EDITOR_FONT_OPTIONS } from './store/setting
 import type { AppSettings } from './store/settings';
 import { getCombo, isMac } from './engine/keybindings';
 import { I18nProvider, useLocaleTranslator } from './i18n';
-import { resolveDeckMeta } from './engine/render/slideModel';
 
 import { parseDocument } from './engine/parser/markdownToSlides';
 import { extractFrontmatter } from './engine/parser/frontmatter';
-import type { Slide, Frontmatter } from './engine/types';
-import { parseAspectRatio } from './engine/types';
+import type { Slide, Frontmatter, ParsedDocument } from './engine/types';
 import { getSlideStepCount } from './engine/layout/steps';
-import { useResolvedSlides } from './hooks/useResolvedSlides';
+import { useBuildDeck } from './hooks/useBuildDeck';
 import { useFindReplace } from './hooks/useFindReplace';
 import { useOffscreenCapture } from './hooks/useOffscreenCapture';
 import { useExports } from './hooks/useExports';
@@ -53,7 +51,7 @@ import { bestEffort } from './platform/bestEffort';
 import { useColdStartState, useLocalMediaGate, useColdLoad, useColdExport } from './hooks/useColdStart';
 import { getPendingCli } from './cli/coldStart';
 import { OffscreenDeck } from './components/OffscreenDeck';
-import { DeckProvider, useDeckContextValue } from './components/preview/DeckContext';
+import { DeckProvider } from './components/preview/DeckContext';
 
 import { countWords } from './engine/wordCount';
 import './styles/global.css';
@@ -164,11 +162,12 @@ export default function App() {
     editorRef.current?.scrollToSlide(index);
   }, []);
 
-  const { slides: rawSlides, frontmatter } = useMemo(() => {
+  const parsed = useMemo<ParsedDocument>(() => {
     if (!content.trim()) return { slides: EMPTY_SLIDES, frontmatter: EMPTY_FM };
     try { return parseDocument(content); }
     catch { return { slides: EMPTY_SLIDES, frontmatter: EMPTY_FM }; }
   }, [content]);
+  const { frontmatter } = parsed;
 
   // Body-only view for the editor — frontmatter is managed by the inspector.
   const editorBody = parsedFrontmatter.body;
@@ -180,17 +179,15 @@ export default function App() {
     [filePath, importDir],
   );
 
-  const slides = useResolvedSlides(rawSlides, docDir);
+  // The Deck every renderer, presenter and exporter works from (engine/deck).
+  const deck = useBuildDeck(parsed, activeTheme, settings.locale, docDir);
+  const { slides, visibleSlides } = deck;
 
   // Compute a safe index in the same render as slides so children never receive
   // an out-of-bounds value during the frame before the clamp useEffect fires.
   const safeSlideIndex = slides.length > 0
     ? Math.min(currentSlideIndex, slides.length - 1)
     : 0;
-
-  // Deck used for presentation + export — hidden slides removed. Reference-equal
-  // to entries in `slides`, so index translation uses indexOf/indexOf.
-  const visibleSlides = useMemo(() => slides.filter((s) => !s.hidden), [slides]);
 
   // Bounded wait for local media before a CLI cold export (useColdExport).
   const mediaGate = useLocalMediaGate(visibleSlides);
@@ -204,17 +201,7 @@ export default function App() {
     ? Math.min(presentStep, getSlideStepCount(visibleSlides[safePresentIndex]))
     : 0;
 
-  // {title}/{author}/{date} for header/footer templates, resolved exactly as
-  // the PPTX export does (resolveDeckMeta): {title} falls back to the cover
-  // slide's H1 when frontmatter has none (issue #55), {date} to today.
-  const { title: docTitle, author: docAuthor, date: docDate } = resolveDeckMeta(frontmatter, rawSlides, settings.locale);
-
-  const aspectRatio = useMemo(
-    () => parseAspectRatio(frontmatter.aspect_ratio as string | undefined),
-    [frontmatter.aspect_ratio],
-  );
-  // Deck-wide render inputs for every SlideRenderer host (DeckContext).
-  const deck = useDeckContextValue(activeTheme, docTitle, docAuthor, docDate, aspectRatio);
+  const aspectRatio = deck.aspect;
 
   const wordCount = useMemo(() => countWords(editorBody), [editorBody]);
 
@@ -232,9 +219,10 @@ export default function App() {
   // title text is hidden at the NSWindow level (see lib.rs setup) so it doesn't
   // duplicate the in-app centered doctitle next to the traffic lights.
   useEffect(() => {
-    const name = frontmatter.title ?? (filePath != null ? basename(filePath) : undefined) ?? 'Kova';
+    // The deck's own title (frontmatter, else the cover slide's H1), as on its slides.
+    const name = deck.meta.title || (filePath != null ? basename(filePath) : undefined) || 'Kova';
     void bestEffort(getCurrentWindow().setTitle(isDirty ? `${name} • — Kova` : `${name} — Kova`), 'setTitle');
-  }, [filePath, frontmatter.title, isDirty]);
+  }, [filePath, deck.meta.title, isDirty]);
 
   // Clamp slide index
   useEffect(() => {
@@ -252,18 +240,12 @@ export default function App() {
   }, []);
 
   const { presentMode, presenterMode, handlePresentEnter, handlePresentExit } = usePresentationSession({
-    slides,
-    visibleSlides,
+    deck,
     safeSlideIndex,
     safePresentIndex,
     setCurrentSlideIndex,
     setPresentIndex,
     setPresentStep,
-    activeTheme,
-    aspectRatio,
-    docTitle,
-    docAuthor,
-    docDate,
     settings,
     coldPresent,
     filePath,
@@ -307,11 +289,7 @@ export default function App() {
     exportNotice,
     dismissExportNotice,
   } = useExports({
-    visibleSlides,
-    frontmatter,
-    activeTheme,
-    aspectRatio,
-    locale: settings.locale,
+    deck,
     filePath,
     contentRef,
     t,
@@ -324,10 +302,7 @@ export default function App() {
     coldExport,
     filePath,
     mediaGate,
-    visibleSlides,
-    frontmatter,
-    activeTheme,
-    locale: settings.locale,
+    deck,
     pdfPageSize: settings.pdfPageSize,
     runPdfExportCapture,
     runHtmlExportCapture,
@@ -441,7 +416,7 @@ export default function App() {
   if (coldPresent) {
     return (
       <I18nProvider locale={settings.locale}>
-        <DeckProvider value={deck}>
+        <DeckProvider deck={deck}>
         <div className="app">
           {presentationOverlays}
           {!presentMode && !presenterMode && (
@@ -460,7 +435,7 @@ export default function App() {
 
   return (
     <I18nProvider locale={settings.locale}>
-    <DeckProvider value={deck}>
+    <DeckProvider deck={deck}>
     <div className="app">
       {doc.fileDragOver && !presentMode && !presenterMode && (
         <div style={{
