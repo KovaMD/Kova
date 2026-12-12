@@ -29,11 +29,25 @@ jobs:
           ## What's new
 
           ### New features
-          - **Themeable callout colours.** A new `colors.callout_colors` setting, in a theme file or a deck's `theme_overrides`, sets the colour of each callout type (`note`, `info`, `tip`, `warning`, `danger`). Any type you leave unset keeps its built-in colour. `title_text` and `body_text` take a plain colour, `callout` for the callout's own colour, or `callout NN%` to blend it with the slide's text colour. Preview and exports match (requested by @StefanZander, #283).
-          - **Callout autocomplete.** Typing `> [!` in the editor now suggests callout types, with the five main styles listed ahead of their aliases. A new `examples/callouts-demo.md` deck shows every style and alias (requested by @a1880, #284; added by @jorjanion, #285).
+          - **Simplified Chinese.** Kova's interface is now available in Simplified Chinese (简体中文), and it is picked automatically on systems set to Simplified Chinese. Systems set to Traditional Chinese stay in English for now. This is one of the first translations drafted with AI, so corrections from native speakers are very welcome (community feedback in #346).
+          - **Spanish.** Kova's interface is now available in Spanish (Español), using the informal "tú". Like Chinese, it was drafted with AI, and corrections are welcome (community feedback in #346).
+          - **Better support for Chinese, Japanese and Korean text.** Chinese text now uses Simplified Chinese character shapes, rather than whichever CJK font the system finds first (often the Japanese variant on Linux). Pressing Enter or Escape to confirm or cancel an input method candidate no longer submits a field or closes a dialog. The status bar word count now counts CJK text, which it previously skipped.
 
           ### Bug fixes
-          - **More readable diagram colours.** The Pele diagram renderer is updated to 1.13.0. Pie chart percentage labels now switch between light and dark text per slice, so they stay readable on dark slices. Mindmap, timeline, radar, treemap and XY charts now use the same theme colours as the Mermaid fallback.
+          - **Code blocks in split, two-column and BSP slides are no longer squashed.** When a pane overflowed, code blocks shrank to make room, hiding their bottom lines and stopping the pane from scaling down. The pane now zooms to fit its content, and PPTX exports size each code box to its content.
+          - **16:10 decks now export to PPTX at the right size.** They were exported at the 16:9 slide size and now use 10 x 6.25 in, matching the preview, PDF and presenter view.
+          - **Local images in PPTX and PDF exports on Windows.** Exports on Windows treated local images as web addresses instead of reading them from disk. Images embedded as `data:` URLs also now display in an open deck.
+          - **Hyphenated words are no longer marked as misspelled** when every part is spelled correctly, such as "well-known" or "E-Mail". This removes most spellcheck false positives in English and many in German.
+          - **Export messages now appear in a banner** in the window instead of a pop-up box, so a failed export or a list of warnings no longer blocks the app. Long warning lists scroll.
+          - **Inserted images and media get safer file names.** Characters such as `#`, `?`, `%` and `:` in a file's name broke the link Kova inserted, or are not allowed on Windows, and are now replaced when the file is copied into `assets/`.
+          - **Every image picker accepts the same file types.** The logo picker was missing WebP, the slide background picker BMP, AVIF, TIFF and ICO, and the insert media picker TIFF and ICO.
+          - **The audience window could show an out-of-date author name** when a presentation was started after changing the deck's author.
+          - **"Copy with Assets" now saves the document safely**, so a crash part-way through can no longer leave a half-written file. PDF export now checks where it saves in the same way as every other save.
+
+          ### Other changes
+          - **German translation updated**, covering the new callout labels and correcting several mistranslations (by @a1880, #349).
+          - **Slovenian translation completed**, adding the missing strings and fixing plural forms and wording, building on the original translation by @anderlli0053 (#126).
+          - **A large internal clean-up of the codebase**, with many new automated tests for the editor, exports and the app's native side. Nothing should look different, but please report anything that behaves differently from 0.8.4.
 
           ### Known issues
           - **Icons in exported PPTX files show as blank boxes** unless the machine opening the file has [Symbols Nerd Font](https://www.nerdfonts.com/font-downloads) installed, as the icon font isn't embedded in the file (reported by @a1880, #272).
