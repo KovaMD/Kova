@@ -1,12 +1,8 @@
 import { toJpeg } from 'html-to-image';
 import { enginePorts } from '../ports';
-import { mermaidSvgCache } from './mermaidSvgCache';
-import { svgToPngDataUrl } from './svgToPng';
-import { queuedMermaidRender } from './mermaidRenderQueue';
-import { buildMermaidRenderSource } from './mermaidSource';
+import { diagrams } from '../diagrams';
 import { imageMime } from './imageMime';
 import { isAssetUrl, assetUrlToPath } from '../assetUrl';
-import { buildExportMermaidInit } from './mermaidExportTheme';
 import type { AspectRatio } from '../types';
 import type { Theme } from '../theme';
 
@@ -146,26 +142,13 @@ async function captureSlide(slideEl: HTMLElement, theme: Theme): Promise<string>
   for (const container of containers) {
     const source = container.getAttribute('data-mermaid-src')!;
 
-    let cached = mermaidSvgCache.get(source);
-    if (!cached) {
-      // Cache miss: queuedMermaidRender serializes this against every other
-      // render() call in the app (including the off-screen SlideRenderer trees
-      // that mount simultaneously for this very export), not just other
-      // diagrams within this loop — see mermaidRenderQueue.ts.
-      try {
-        const init = buildExportMermaidInit(theme);
-        const src  = buildMermaidRenderSource(source, init);
-        const id = `pdf-mermaid-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-        const result = await queuedMermaidRender(id, src);
-        mermaidSvgCache.set(source, result.svg);
-        cached = result.svg;
-      } catch {
-        continue; // skip diagrams that fail or time out
-      }
-    }
+    // The diagram in this export's theme (already rendered by the export's
+    // prepare step, so normally a cache hit). Skip one that can't be drawn.
+    const png = await diagrams.toPng(source, theme, theme.colors.background);
+    if (!png) continue;
 
     try {
-      const { dataUrl, aspectRatio: diagramAR } = await svgToPngDataUrl(cached, theme.colors.background);
+      const { dataUrl, aspectRatio: diagramAR } = png;
       const containerRect = container.getBoundingClientRect();
       const cx = (containerRect.left - slideRect.left) * PIXEL_RATIO;
       const cy = (containerRect.top  - slideRect.top)  * PIXEL_RATIO;

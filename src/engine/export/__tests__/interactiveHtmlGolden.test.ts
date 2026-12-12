@@ -21,7 +21,8 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 
 import { buildInteractiveDocument } from '../exportPdfNative';
-import { mermaidSvgCache } from '../mermaidSvgCache';
+import { diagrams } from '../../diagrams';
+import { DEFAULT_THEME } from '../../theme';
 import type { Slide } from '../../types';
 
 // ── Normalisation helpers ────────────────────────────────────────────────────
@@ -151,13 +152,17 @@ describe('buildInteractiveDocument golden structure (P0-06)', () => {
     styleEl = document.createElement('style');
     styleEl.textContent = PAGE_CSS;
     document.head.appendChild(styleEl);
-    mermaidSvgCache.set(MERMAID_SRC, '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" style="max-width: 200px;" viewBox="0 0 200 100"><g><text>A</text></g></svg>');
+    // The diagram as the Diagram renderer has it cached for this theme.
+    vi.spyOn(diagrams, 'peek').mockImplementation((source, theme) =>
+      source === MERMAID_SRC && theme === DEFAULT_THEME
+        ? { svg: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" style="max-width: 200px;" viewBox="0 0 200 100"><g><text>A</text></g></svg>' }
+        : undefined);
     invoke.mockClear();
   });
 
   afterEach(() => {
     styleEl.remove();
-    mermaidSvgCache.clear();
+    vi.restoreAllMocks();
   });
 
   async function build(ar = { w: 16, h: 9 }): Promise<string> {
@@ -165,6 +170,7 @@ describe('buildInteractiveDocument golden structure (P0-06)', () => {
       [el(SLIDE_A), el(SLIDE_B), el(SLIDE_C)],
       ar,
       [slide(), slide([3, 1]), slide()],
+      DEFAULT_THEME,
     );
   }
 

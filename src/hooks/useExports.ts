@@ -8,7 +8,8 @@ import { isLocalRelative } from '../engine/paths';
 import type { Deck } from '../engine/deck';
 import type { Slide } from '../engine/types';
 import type { Translator } from '../i18n';
-import type { UseOffscreenCaptureResult } from './useOffscreenCapture';
+import type { OffscreenCaptureKind, UseOffscreenCaptureResult } from './useOffscreenCapture';
+import { diagrams } from '../engine/diagrams';
 
 export interface PdfExportOutcome {
   warnings: string[];
@@ -62,8 +63,16 @@ export function useExports({
   t,
   offscreen,
 }: UseExportsOptions): UseExportsResult {
-  const { capturing, runCapture } = offscreen;
+  const { capturing, runCapture: runOffscreenCapture } = offscreen;
   const { visibleSlides, theme: activeTheme, aspect: aspectRatio } = deck;
+  // Every capture first renders the deck's diagrams in its theme, so each
+  // off-screen slide finds its diagram already drawn on first paint.
+  const runCapture = useCallback(<T,>(
+    slides: Slide[],
+    capture: (elements: HTMLElement[]) => Promise<T>,
+    kind?: OffscreenCaptureKind,
+  ): Promise<T> => runOffscreenCapture(slides, capture, kind, () => diagrams.prepare(slides, activeTheme)),
+  [runOffscreenCapture, activeTheme]);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const dismissExportNotice = useCallback(() => setExportNotice(null), []);
 
@@ -98,7 +107,7 @@ export function useExports({
   ): Promise<PdfExportOutcome> =>
     runCapture(visSlides, async (elements) => {
       try {
-        await exportPdfNative(elements, aspectRatio, savePath, opts);
+        await exportPdfNative(elements, aspectRatio, savePath, opts, activeTheme);
         return { warnings: [], usedFallback: false };
       } catch (nativeErr) {
         // Native backend unavailable/failed — degrade to the raster renderer.
@@ -111,8 +120,8 @@ export function useExports({
 
   const runHtmlExportCapture = useCallback((visSlides: Slide[]): Promise<string> =>
     runCapture(visSlides, (elements) =>
-      buildInteractiveDocument(elements, aspectRatio, visSlides),
-    ), [runCapture, aspectRatio]);
+      buildInteractiveDocument(elements, aspectRatio, visSlides, activeTheme),
+    ), [runCapture, aspectRatio, activeTheme]);
 
   const exportPdf = useCallback(async (opts: PdfExportOpts = {}) => {
     if (visibleSlides.length === 0) return;

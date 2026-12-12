@@ -1,7 +1,7 @@
 // Apply the appearance settings to the document: light/dark UI theme ('auto'
 // follows the OS preference), UI scale, and the diagram renderer choice.
 import { useEffect, useState } from 'react';
-import { setDiagramRenderer } from '../engine/export/diagramRenderer';
+import { setDiagramEngine } from '../platform/diagramEngine';
 import type { AppSettings } from '../store/settings';
 
 export type ResolvedUiTheme = 'dark' | 'light';
@@ -11,7 +11,7 @@ export function useUiAppearance(
 ): ResolvedUiTheme {
   const [resolved, setResolved] = useState<ResolvedUiTheme>('dark');
 
-  useEffect(() => { setDiagramRenderer(diagramRenderer); }, [diagramRenderer]);
+  useEffect(() => { setDiagramEngine(diagramRenderer); }, [diagramRenderer]);
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');

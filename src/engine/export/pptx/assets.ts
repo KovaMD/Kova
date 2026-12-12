@@ -4,47 +4,18 @@
 // read through the AssetLoader port, never Tauri directly.
 import type { AssetLoader } from '../../ports';
 import { isAssetUrl, isDataUrl, assetUrlToPath } from '../../assetUrl';
-import { mermaidSvgCache } from '../mermaidSvgCache';
-import { svgToPngDataUrl } from '../svgToPng';
-import { queuedMermaidRender } from '../mermaidRenderQueue';
-import { buildMermaidRenderSource } from '../mermaidSource';
+import { diagrams } from '../../diagrams';
 import { imageMime } from '../imageMime';
 import { videoMime } from '../videoMime';
-import { buildExportMermaidInit } from '../mermaidExportTheme';
-import mermaid from 'mermaid';
 import katex from 'katex';
 import html2canvas from 'html2canvas';
 import 'katex/dist/katex.min.css';
 import type { Slide, SlideElement } from '../../types';
 import type { Theme } from '../../theme';
 
-mermaid.initialize({ startOnLoad: false, theme: 'base', securityLevel: 'antiscript' });
-
-export async function mermaidToDataUrl(value: string, t: Theme): Promise<{ dataUrl: string; aspectRatio: number } | null> {
-  // Prefer the SVG already rendered by the live preview — calling mermaid.render()
-  // concurrently hangs when the same diagram is already present in the live-preview DOM.
-  const cached = mermaidSvgCache.get(value);
-  if (cached) {
-    try {
-      return await svgToPngDataUrl(cached, t.colors.background);
-    } catch {
-      return null;
-    }
-  }
-
-  // Cache miss (slide not yet visible in preview): fall back to direct render,
-  // serialized via queuedMermaidRender against every other render() call in
-  // the app (not just other calls within this export) — see mermaidRenderQueue.ts.
-  const init = buildExportMermaidInit(t);
-  const id = `pptx-mermaid-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-
-  try {
-    const src = buildMermaidRenderSource(value, init);
-    const { svg } = await queuedMermaidRender(id, src);
-    return await svgToPngDataUrl(svg, t.colors.background);
-  } catch {
-    return null;
-  }
+/** A Mermaid diagram as a PNG over the theme background, or null if it can't be drawn. */
+export function mermaidToDataUrl(value: string, t: Theme): Promise<{ dataUrl: string; aspectRatio: number } | null> {
+  return diagrams.toPng(value, t, t.colors.background);
 }
 
 /** Render display math (`$$…$$`) to a PNG data URL for PPTX (issue #196). */

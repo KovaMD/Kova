@@ -62,8 +62,7 @@ const CUSTOM_WORDS_KEY = 'kova:spell-custom-words';
 
 // Capped so cycling through many/all of the 23 supported languages in one
 // session (e.g. testing locales, multilingual decks) doesn't keep every
-// multi-MB dictionary in memory for the app's lifetime — same LRU-eviction
-// approach as mermaidSvgCache elsewhere in this codebase.
+// multi-MB dictionary in memory for the app's lifetime (LRU eviction).
 const MAX_CACHED_DICTIONARIES = 4;
 const cache = new Map<SpellCheckLanguage, Typo>();
 let active: Typo | null = null;
@@ -83,7 +82,7 @@ const changeListeners = new Set<() => void>();
 // so it can never go stale across a dictionary swap or a custom/ignored word
 // change — every mutation path below already calls notifyChange(), so this
 // piggybacks on an existing, already-correct invalidation signal rather than
-// adding a new one. Never evicted otherwise — unlike mermaidSvgCache, this is
+// adding a new one. Never evicted otherwise: unlike the diagram cache, this is
 // safe unbounded because it's keyed by vocabulary size, not document size.
 const spellCheckCache = new Map<string, boolean>();
 

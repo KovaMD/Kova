@@ -41,3 +41,17 @@ _Avoid_: fallback theme
 **Missing theme**:
 A Base theme the deck names that is not in the Theme library.
 _Avoid_: unknown theme
+
+## Diagrams
+
+**Diagram**:
+A Mermaid code block in a deck, drawn as a picture on its slide.
+_Avoid_: chart, Mermaid element
+
+**Diagram engine**:
+The user's setting for what draws Diagrams: Pele, or Mermaid itself. Pele hands any diagram type it does not know to Mermaid.
+_Avoid_: diagram renderer setting, renderer
+
+**Diagram renderer**:
+The one place a Diagram becomes a picture in a given Active theme, for the preview and every export alike. It remembers each Diagram it has drawn, or failed to draw, for each theme and Diagram engine.
+_Avoid_: Mermaid queue, SVG cache, diagram service
